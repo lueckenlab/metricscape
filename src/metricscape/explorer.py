@@ -50,8 +50,11 @@ class MetricExplorer:
         controls
             Analyse control methods instead of real methods.
         """
+        return tl.metric_response(self._methods(controls), covariate, **kwargs)
+
+    def _methods(self, controls: bool = False) -> pd.DataFrame:
         group = "control method" if controls else "non-control method"
-        return tl.metric_response(self.data[self.data["control_group"] == group], covariate, **kwargs)
+        return self.data[self.data["control_group"] == group]
 
     def correlation(self, **kwargs) -> pd.DataFrame:
         """Metric correlation across runs (see :func:`metricscape.tl.metric_correlation`)."""
@@ -61,9 +64,39 @@ class MetricExplorer:
         """Agreement of method rankings between metrics (see :func:`metricscape.tl.rank_agreement`)."""
         return tl.rank_agreement(self.data[self.data["control_group"] == "non-control method"], **kwargs)
 
+    def control_drift(self, covariate: str, **kwargs) -> pd.DataFrame:
+        """Response of control methods to ``covariate`` (see :func:`metricscape.tl.control_drift`)."""
+        return tl.control_drift(self.data, covariate, **kwargs)
+
+    def pooled_response(self, covariate: str, controls: bool = False, **kwargs) -> pd.DataFrame:
+        """One slope per metric with method intercepts (see :func:`metricscape.tl.pooled_response`)."""
+        return tl.pooled_response(self._methods(controls), covariate, **kwargs)
+
+    def mixed_response(self, covariate: str, controls: bool = False, **kwargs) -> pd.DataFrame:
+        """Mixed model per metric (see :func:`metricscape.tl.mixed_response`)."""
+        return tl.mixed_response(self._methods(controls), covariate, **kwargs)
+
+    def feature_correlation(self, features: str | list[str], controls: bool = False, **kwargs) -> pd.DataFrame:
+        """Metric-feature rank correlation per method (see :func:`metricscape.tl.metric_feature_correlation`)."""
+        return tl.metric_feature_correlation(self._methods(controls), features, **kwargs)
+
+    def control_ordering(self) -> pd.DataFrame:
+        """Mean score per control role (see :func:`metricscape.tl.control_ordering`)."""
+        return tl.control_ordering(self.data)
+
+    def scaled(self, **kwargs) -> MetricExplorer:
+        """New explorer with scores scaled to the control range (see :func:`metricscape.pp.scale_by_controls`)."""
+        new = object.__new__(MetricExplorer)
+        new.data = pp.scale_by_controls(self.data, **kwargs)
+        return new
+
     def control_separation(self) -> pd.Series:
         """Positive-vs-negative control separation per metric (see :func:`metricscape.tl.control_separation`)."""
         return tl.control_separation(self.data)
+
+    def plot_controls(self, covariate: str, metrics: list[str] | None = None, **kwargs):
+        """Metric vs covariate coloured by control role (see :func:`metricscape.pl.control_scatter`)."""
+        return pl.control_scatter(self.data, covariate, metrics=metrics, **kwargs)
 
     def plot_response(self, metric: str, covariate: str, **kwargs):
         """Plot ``metric`` against ``covariate`` per method (see :func:`metricscape.pl.response_grid`)."""
