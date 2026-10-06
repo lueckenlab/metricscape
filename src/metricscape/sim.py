@@ -20,11 +20,12 @@ property while holding the rest of the dataset fixed.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pandas as pd
 from anndata import AnnData
+from scipy import sparse
 
 from . import controls as _controls
 from .pp import gini
@@ -322,7 +323,11 @@ def simulate_dataset(
 
 
 def _rep(adata: AnnData, use_rep: str | None) -> np.ndarray:
-    return np.asarray(adata.X if use_rep is None else adata.obsm[use_rep], dtype=float)
+    """Dense copy of ``adata.X`` or ``adata.obsm[use_rep]``; surrogates shift every entry, so their output is dense."""
+    X = adata.X if use_rep is None else adata.obsm[use_rep]
+    if sparse.issparse(X):
+        return cast(Any, X).toarray().astype(float)
+    return np.array(X, dtype=float)
 
 
 def integrate(
@@ -479,20 +484,25 @@ def drift_islands(
 
 
 def control_methods(
-    batch_key: str = "batch", label_key: str = "cell_type", n_comps: int = 50
-) -> dict[str, Callable[[AnnData], np.ndarray]]:
-    """OpenProblems control methods as ``adata -> embedding`` callables for :func:`~metricscape.sim.evaluate_space`.
+    batch_key: str = "batch", label_key: str = "cell_type", layer: str | None = None, n_comps: int = 50
+) -> dict[str, Callable[[AnnData], Any]]:
+    """OpenProblems control methods as ``adata -> embedding`` callables for :func:`~metricscape.sim.evaluate_datasets`.
+
+    Wraps :mod:`metricscape.controls`: the global PCA is cached in ``adata.obsm["X_pca"]`` and shared
+    between controls, and ``embed_cell_types`` returns a sparse matrix.
 
     Parameters
     ----------
     batch_key, label_key
         Batch and cell-type columns of ``adata.obs``.
+    layer
+        Layer holding the features (default: ``adata.X``).
     n_comps
-        PCA components (capped at the number of features).
+        PCA components (capped at ``min(adata.shape) - 1``).
 
     Returns
     -------
-    Mapping control id -> ``f(adata) -> embedding``.
+    Mapping control id -> ``f(adata) -> embedding`` (dense or sparse).
 
     Examples
     --------
@@ -502,15 +512,15 @@ def control_methods(
     ['embed_cell_types', 'embed_cell_types_jittered', 'no_integration', 'no_integration_batch', 'shuffle_integration', 'shuffle_integration_by_batch', 'shuffle_integration_by_cell_type']
     >>> adata = ms.sim.simulate_dataset(n_cells=200)
     >>> methods["no_integration"](adata).shape
-    (200, 10)
+    (200, 9)
     """
 
     def make(name):
-        def run(adata: AnnData) -> np.ndarray:
+        def run(adata: AnnData):
             _controls.run_controls(
-                adata, batch_key, label_key, controls=[name], n_comps=min(n_comps, adata.n_vars), key_prefix="_tmp_"
+                adata, batch_key, label_key, layer=layer, controls=[name], n_comps=n_comps, key_prefix="_tmp_"
             )
-            return np.asarray(adata.obsm.pop(f"_tmp_{name}"))
+            return adata.obsm.pop(f"_tmp_{name}")
 
         return run
 
@@ -563,7 +573,7 @@ def _covariates(adata: AnnData) -> dict[str, Any]:
 def evaluate_datasets(
     datasets: Mapping[str, AnnData],
     metrics: Mapping[str, Callable[[AnnData, str], float]],
-    methods: Mapping[str, Callable[[AnnData], np.ndarray]] | None = None,
+    methods: Mapping[str, Callable[[AnnData], Any]] | None = None,
     features: bool = False,
     batch_key: str = "batch",
     label_key: str = "cell_type",
@@ -583,9 +593,10 @@ def evaluate_datasets(
     metrics
         Mapping metric id -> ``f(adata, use_rep) -> float`` (e.g. wrappers of ``scib-metrics``).
     methods
-        Mapping method id -> ``f(adata) -> embedding``. Defaults to the unintegrated data,
-        :func:`~metricscape.sim.control_methods` and, for simulated datasets with a known batch
-        effect, the oracle (:func:`~metricscape.sim.integrate`).
+        Mapping method id -> ``f(adata) -> embedding`` (dense or sparse). Defaults to
+        :func:`~metricscape.sim.control_methods` (where ``no_integration`` is the unintegrated
+        baseline) and, for simulated datasets with a known batch effect, the oracle
+        (:func:`~metricscape.sim.integrate`).
     features
         Also add :func:`~metricscape.pp.dataset_features` as covariates.
     batch_key, label_key
@@ -645,7 +656,7 @@ def evaluate_datasets(
             covariates |= dataset_features(adata, batch_key, label_key)
         todo = methods
         if todo is None:
-            todo = {"unintegrated": lambda a: np.asarray(a.X), **control_methods(batch_key, label_key)}
+            todo = dict(control_methods(batch_key, label_key))
             if "batch_shift" in adata.obsm:
                 todo = {"oracle": integrate, **todo}
         for method, fn in todo.items():
@@ -667,7 +678,7 @@ def evaluate_datasets(
 def evaluate_space(
     space: pd.DataFrame,
     metrics: Mapping[str, Callable[[AnnData, str], float]],
-    methods: Mapping[str, Callable[[AnnData], np.ndarray]] | None = None,
+    methods: Mapping[str, Callable[[AnnData], Any]] | None = None,
     simulate: Callable[..., AnnData] = simulate_dataset,
     seed: int | None = 0,
 ) -> pd.DataFrame:

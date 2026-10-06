@@ -3,6 +3,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import scanpy as sc
+from scipy import sparse
 
 import metricscape as ms
 
@@ -132,7 +133,8 @@ def test_perturbations():
 def test_control_methods_on_anndata():
     adata = ms.sim.simulate_dataset(n_cells=100, n_dims=4)
     methods = ms.sim.control_methods(n_comps=50)
-    assert methods["no_integration"](adata).shape == (100, 4)  # capped at the number of features
+    assert methods["no_integration"](adata).shape == (100, 3)  # capped at min(shape) - 1
+    assert sparse.issparse(methods["embed_cell_types"](adata))
     assert not any(k.startswith("_tmp_") for k in adata.obsm)
 
 
@@ -140,12 +142,12 @@ def test_control_methods_on_anndata():
 def test_evaluate_space_feeds_explorer():
     space = ms.sim.SearchSpace({"batch_effect": (0, 8)}).grid(3)
     scores = ms.sim.evaluate_space(space.assign(n_cells=150, n_dims=5), {"mixing": knn_mixing})
-    assert {"oracle", "unintegrated", "embed_cell_types", "shuffle_integration"} <= set(scores["method_id"])
+    assert {"oracle", "no_integration", "embed_cell_types", "shuffle_integration"} <= set(scores["method_id"])
     assert list(scores.columns[:3]) == ["dataset_id", "method_id", "metric_id"]
     ex = ms.MetricExplorer(scores)
     order = ex.control_ordering()
     assert order.loc["mixing", "negative"] > order.loc["mixing", "baseline"]
-    unint = scores[scores["method_id"] == "unintegrated"].sort_values("batch_effect")["metric_value"].to_numpy()
+    unint = scores[scores["method_id"] == "no_integration"].sort_values("batch_effect")["metric_value"].to_numpy()
     oracle = scores[scores["method_id"] == "oracle"].sort_values("batch_effect")["metric_value"].to_numpy()
     assert unint[-1] < oracle[-1]
 
@@ -180,9 +182,16 @@ def test_evaluate_datasets_on_perturbed_anndata():
     datasets = {f"imb_{x}": ms.sim.subsample_batches(adata, x) for x in (0.0, 0.5)}
     del datasets["imb_0.5"].obsm["batch_shift"]  # e.g. real data: no oracle
     scores = ms.sim.evaluate_datasets(datasets, {"mixing": knn_mixing}, features=True)
-    assert set(scores.loc[scores["dataset_id"] == "imb_0.0", "method_id"]) >= {"oracle", "unintegrated"}
+    assert set(scores.loc[scores["dataset_id"] == "imb_0.0", "method_id"]) >= {"oracle", "no_integration"}
     assert "oracle" not in set(scores.loc[scores["dataset_id"] == "imb_0.5", "method_id"])
     assert {"batch_imbalance", "batch_imbalance_gini", "n_cells"} <= set(scores.columns)
     assert "X_no_integration" in datasets["imb_0.5"].obsm
     r = ms.MetricExplorer(scores).response("batch_imbalance", controls=True, min_points=2)
     assert not r.empty
+
+
+def test_surrogates_accept_sparse_features():
+    adata = ms.sim.simulate_dataset(n_cells=100, n_dims=4)
+    dense = ms.sim.overcorrect(adata, use_rep=None, strength=0.5)
+    adata.X = sparse.csr_matrix(adata.X)
+    np.testing.assert_allclose(ms.sim.overcorrect(adata, use_rep=None, strength=0.5), dense, atol=1e-5)
