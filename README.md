@@ -37,7 +37,7 @@ import metricscape as ms
 # real benchmark results
 scores = ms.io.read_runs(["results/run_2025-10-11"], drop_metrics=["kbet", "hvg_overlap"])
 ex = ms.MetricExplorer(scores, metadata)  # metadata: dataset_id + covariates
-ex.response("batch_imbalance_gini").query("passes")
+ex.response("batch_imbalance_gini", diagnostics=True).query("passes")
 ex.control_drift("batch_imbalance_gini")
 ex.scaled().pooled_response("batch_imbalance_gini")
 

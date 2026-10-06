@@ -11,7 +11,24 @@ from scipy import stats
 
 
 def fdr_bh(pvalues) -> np.ndarray:
-    """Benjamini-Hochberg adjusted p-values (NaNs are kept and ignored)."""
+    """Benjamini-Hochberg adjusted p-values (NaNs are kept and ignored).
+
+    Parameters
+    ----------
+    pvalues
+        P-values; NaNs are allowed.
+
+    Returns
+    -------
+    Adjusted p-values in the input order.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> import metricscape as ms
+    >>> ms.tl.fdr_bh([0.01, 0.04, 0.03, np.nan])
+    array([0.03, 0.04, 0.04,  nan])
+    """
     p = np.asarray(pvalues, dtype=float)
     out = np.full_like(p, np.nan)
     ok = ~np.isnan(p)
@@ -42,6 +59,7 @@ def metric_response(
     covariate: str,
     min_points: int = 4,
     by: str = "method_id",
+    diagnostics: bool = False,
     pvalue: float = 0.05,
     r2: float = 0.6,
 ) -> pd.DataFrame:
@@ -49,7 +67,8 @@ def metric_response(
 
     Answers: *does this metric systematically drift as the covariate (e.g. batch
     imbalance) changes, independent of the method's actual quality?* Fitted on controls,
-    whose quality does not depend on the dataset, a drift points to a metric artefact.
+    whose quality does not depend on the dataset, a drift points to a metric artefact
+    (see :func:`~metricscape.tl.control_drift`).
 
     Parameters
     ----------
@@ -61,29 +80,53 @@ def metric_response(
         Groups with fewer points, or no variation in the covariate, are skipped.
     by
         Grouping column besides ``metric_id`` (e.g. ``"method_id"`` or ``"control_type"``).
+    diagnostics
+        Add multiple-testing, fit-quality and influence diagnostics (see Returns).
     pvalue, r2
-        Thresholds of the ``passes`` flag (defaults as in Kim, 2025).
+        Thresholds of the ``passes`` flag (defaults as in Kim, 2025); only used with ``diagnostics``.
 
     Returns
     -------
-    Table with ``metric_id``, ``by``, ``n``, ``slope``, ``intercept``, ``pvalue``, ``r2``,
-    ``fdr`` (Benjamini-Hochberg over all fits), ``passes`` (``pvalue < pvalue`` and
-    ``r2 >= r2``), and Cook's distance diagnostics ``max_cooks`` / ``most_influential``
-    (the ``dataset_id`` driving the fit; ``max_cooks > 1`` flags a single-point trend).
+    Table with ``metric_id``, ``by``, ``n``, ``slope``, ``pvalue`` and ``r2``. With
+    ``diagnostics=True`` also ``fdr`` (Benjamini-Hochberg over all fits), ``passes``
+    (``pvalue < pvalue`` and ``r2 >= r2``), and Cook's distance ``max_cooks`` with the
+    ``most_influential`` ``dataset_id`` (``max_cooks > 1`` flags a trend driven by a single dataset).
+
+    Examples
+    --------
+    Simulate two methods whose ``ilisi`` drifts with batch imbalance while ``ari`` does not:
+
+    >>> import numpy as np
+    >>> import metricscape as ms
+    >>> space = ms.sim.SearchSpace({"imbalance": (0, 1)}).sample(20)
+    >>> scores = ms.sim.simulate_scores(
+    ...     space,
+    ...     {
+    ...         ("scvi", "ilisi"): lambda s: 0.8 - 0.5 * s["imbalance"],
+    ...         ("scvi", "ari"): lambda s: np.full(len(s), 0.7),
+    ...         ("pca", "ilisi"): lambda s: 0.3 - 0.1 * s["imbalance"],
+    ...         ("pca", "ari"): lambda s: np.full(len(s), 0.5),
+    ...     },
+    ...     noise=0.02,
+    ... )
+    >>> ms.tl.metric_response(scores, "imbalance").round(3)
+      metric_id method_id   n  slope  pvalue     r2
+    0       ari       pca  20 -0.001   0.968  0.000
+    1       ari      scvi  20 -0.012   0.249  0.073
+    2     ilisi       pca  20 -0.099   0.000  0.706
+    3     ilisi      scvi  20 -0.518   0.000  0.991
+
+    With diagnostics, only the ``ilisi`` fits pass the thesis criteria:
+
+    >>> ms.tl.metric_response(scores, "imbalance", diagnostics=True)[["metric_id", "method_id", "passes"]]
+      metric_id method_id  passes
+    0       ari       pca   False
+    1       ari      scvi   False
+    2     ilisi       pca    True
+    3     ilisi      scvi    True
     """
-    cols = [
-        "metric_id",
-        by,
-        "n",
-        "slope",
-        "intercept",
-        "pvalue",
-        "r2",
-        "fdr",
-        "passes",
-        "max_cooks",
-        "most_influential",
-    ]
+    cols = ["metric_id", by, "n", "slope", "pvalue", "r2"]
+    extra = ["fdr", "passes", "max_cooks", "most_influential"]
     rows = []
     for (metric, group), d in df.groupby(["metric_id", by]):
         d = d.dropna(subset=[covariate, "metric_value"])
@@ -91,40 +134,77 @@ def metric_response(
             continue
         x, y = d[covariate].to_numpy(float), d["metric_value"].to_numpy(float)
         res = stats.linregress(x, y)
-        cooks = _cooks_distance(x, y, res.slope, res.intercept)
-        finite = np.where(np.isfinite(cooks), cooks, -np.inf)
-        top = int(np.argmax(finite))
-        rows.append(
-            {
-                "metric_id": metric,
-                by: group,
-                "n": len(d),
-                "slope": res.slope,
-                "intercept": res.intercept,
-                "pvalue": res.pvalue,
-                "r2": res.rvalue**2,
-                "max_cooks": cooks[top] if np.isfinite(cooks[top]) else np.nan,
-                "most_influential": d["dataset_id"].iloc[top] if "dataset_id" in d else top,
-            }
-        )
-    out = pd.DataFrame(rows, columns=[c for c in cols if c not in ("fdr", "passes")])
+        row = {
+            "metric_id": metric,
+            by: group,
+            "n": len(d),
+            "slope": res.slope,
+            "pvalue": res.pvalue,
+            "r2": res.rvalue**2,
+        }
+        if diagnostics:
+            cooks = _cooks_distance(x, y, res.slope, res.intercept)
+            top = int(np.argmax(np.where(np.isfinite(cooks), cooks, -np.inf)))
+            row["max_cooks"] = cooks[top] if np.isfinite(cooks[top]) else np.nan
+            row["most_influential"] = d["dataset_id"].iloc[top] if "dataset_id" in d else top
+        rows.append(row)
+    if not diagnostics:
+        return pd.DataFrame(rows, columns=cols)
+    out = pd.DataFrame(rows, columns=[*cols, "max_cooks", "most_influential"])
     out["fdr"] = fdr_bh(out["pvalue"])
     out["passes"] = (out["pvalue"] < pvalue) & (out["r2"] >= r2)
-    return out[cols]
+    return out[cols + extra]
 
 
 def control_drift(df: pd.DataFrame, covariate: str, **kwargs) -> pd.DataFrame:
-    """:func:`metric_response` of the control methods only.
+    """:func:`~metricscape.tl.metric_response` of the control methods only.
 
     Controls have a fixed quality by construction (e.g. a perfect label embedding), so a
     metric that drifts with the covariate for controls is biased by the dataset property
     rather than measuring method behaviour. Requires :func:`metricscape.pp.annotate_controls`.
 
+    Parameters
+    ----------
+    df
+        Long score table with the ``covariate`` column.
+    covariate
+        Column describing position in the search space.
+    kwargs
+        Passed to :func:`~metricscape.tl.metric_response`; ``diagnostics`` defaults to ``True``.
+
     Returns
     -------
-    :func:`metric_response` table with an added ``control_type`` column.
+    :func:`~metricscape.tl.metric_response` table with an added ``control_type`` column.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> import metricscape as ms
+
+    ``ilisi`` drifts with imbalance for the controls too, so the drift is a property of the metric:
+
+    >>> scores = ms.sim.simulate_scores(
+    ...     ms.sim.SearchSpace({"imbalance": (0, 1)}).sample(20),
+    ...     {
+    ...         ("embed_cell_types", "ilisi"): lambda s: 0.6 - 0.4 * s["imbalance"],
+    ...         ("embed_cell_types", "ari"): lambda s: np.full(len(s), 0.9),
+    ...         ("shuffle_integration", "ilisi"): lambda s: 0.9 - 0.4 * s["imbalance"],
+    ...         ("shuffle_integration", "ari"): lambda s: np.full(len(s), 0.1),
+    ...         ("scvi", "ilisi"): lambda s: 0.8 - 0.4 * s["imbalance"],
+    ...         ("scvi", "ari"): lambda s: np.full(len(s), 0.7),
+    ...     },
+    ...     noise=0.02,
+    ... )
+    >>> df = ms.pp.annotate_controls(scores)
+    >>> ms.tl.control_drift(df, "imbalance")[["metric_id", "method_id", "control_type", "slope", "passes"]].round(2)
+      metric_id            method_id control_type  slope  passes
+    0       ari     embed_cell_types     positive  -0.01   False
+    1       ari  shuffle_integration     negative  -0.00   False
+    2     ilisi     embed_cell_types     positive  -0.42    True
+    3     ilisi  shuffle_integration     negative  -0.40    True
     """
     ctrl = df[df["control_type"] != "non-control"]
+    kwargs.setdefault("diagnostics", True)
     out = metric_response(ctrl, covariate, **kwargs)
     roles = ctrl.drop_duplicates("method_id").set_index("method_id")["control_type"]
     if "method_id" in out:
@@ -158,6 +238,31 @@ def metric_feature_correlation(
     -------
     Long table with ``metric_id``, ``by``, ``feature``, ``n``, ``rho``, ``pvalue`` and ``fdr``.
     Average ``rho`` over methods with ``.groupby(["metric_id", "feature"])["rho"].mean()``.
+
+    Examples
+    --------
+    >>> import metricscape as ms
+    >>> scores = ms.sim.simulate_scores(
+    ...     ms.sim.SearchSpace({"imbalance": (0, 1)}).grid(8),
+    ...     {
+    ...         ("scvi", "ilisi"): lambda s: 0.8 - 0.3 * s["imbalance"],
+    ...         ("harmony", "ilisi"): lambda s: 0.6 - 0.3 * s["imbalance"],
+    ...         ("pca", "ilisi"): lambda s: 0.3 - 0.3 * s["imbalance"],
+    ...     },
+    ...     noise=0.02,
+    ... )
+    >>> ms.tl.metric_feature_correlation(scores, "imbalance").round(3)
+      metric_id method_id    feature  n  rho  pvalue  fdr
+    0     ilisi   harmony  imbalance  8 -1.0     0.0  0.0
+    1     ilisi       pca  imbalance  8 -1.0     0.0  0.0
+    2     ilisi      scvi  imbalance  8 -1.0     0.0  0.0
+
+    Average over methods:
+
+    >>> ms.tl.metric_feature_correlation(scores, "imbalance").groupby(["metric_id", "feature"])["rho"].mean().round(3)
+    metric_id  feature
+    ilisi      imbalance   -1.0
+    Name: rho, dtype: float64
     """
     features = [features] if isinstance(features, str) else list(features)
     corr_fns: dict[str, Callable[..., Any]] = {
@@ -189,11 +294,40 @@ def pooled_response(df: pd.DataFrame, covariate: str, by: str = "method_id") -> 
     Pooling methods gives one slope per metric instead of one per method; the method
     intercepts absorb differences in overall method quality.
 
+    Parameters
+    ----------
+    df
+        Long score table containing the ``covariate`` column.
+    covariate
+        Column describing position in the search space.
+    by
+        Column whose levels get their own intercept.
+
     Returns
     -------
     Table with ``metric_id``, ``n``, ``n_groups``, ``slope``, ``se``, ``pvalue``, ``r2_within``
     and ``practical_effect`` (slope x covariate range, i.e. the expected score change across
     the observed search space).
+
+    Examples
+    --------
+    >>> import metricscape as ms
+
+    Three methods of different quality share the same drift:
+
+    >>> scores = ms.sim.simulate_scores(
+    ...     ms.sim.SearchSpace({"imbalance": (0, 1)}).grid(8),
+    ...     {
+    ...         ("scvi", "ilisi"): lambda s: 0.8 - 0.3 * s["imbalance"],
+    ...         ("harmony", "ilisi"): lambda s: 0.6 - 0.3 * s["imbalance"],
+    ...         ("pca", "ilisi"): lambda s: 0.3 - 0.3 * s["imbalance"],
+    ...     },
+    ...     noise=0.02,
+    ... )
+    >>> res = ms.tl.pooled_response(scores, "imbalance")
+    >>> res[["metric_id", "n_groups", "slope", "r2_within", "practical_effect"]].round(3)
+      metric_id  n_groups  slope  r2_within  practical_effect
+    0     ilisi         3 -0.291      0.983            -0.291
     """
     rows = []
     for metric, d in df.groupby("metric_id"):
@@ -232,16 +366,45 @@ def pooled_response(df: pd.DataFrame, covariate: str, by: str = "method_id") -> 
 def mixed_response(
     df: pd.DataFrame, covariate: str, by: str = "method_id", random_slope: bool = True, reml: bool = True
 ) -> pd.DataFrame:
-    """Fit ``metric ~ covariate + (covariate | method)`` per metric with :mod:`statsmodels`.
+    """Fit ``metric ~ covariate + (covariate | method)`` per metric with ``statsmodels``.
 
     Tries a random-intercept + random-slope model and falls back to a random-intercept model
     if it fails or the slope variance collapses to zero. Requires ``statsmodels``.
+
+    Parameters
+    ----------
+    df
+        Long score table containing the ``covariate`` column.
+    covariate
+        Column describing position in the search space.
+    by
+        Grouping column of the random effects.
+    random_slope
+        Try a random slope per group before falling back to random intercepts.
+    reml
+        Fit by restricted maximum likelihood.
 
     Returns
     -------
     Table with ``metric_id``, ``model`` (``"random_slope"`` / ``"random_intercept"``),
     ``slope`` (fixed effect), ``pvalue``, ``intercept_var``, ``slope_var``, ``converged`` and
     ``practical_effect`` (slope x covariate range).
+
+    Examples
+    --------
+    >>> import metricscape as ms
+    >>> scores = ms.sim.simulate_scores(
+    ...     ms.sim.SearchSpace({"imbalance": (0, 1)}).grid(8),
+    ...     {
+    ...         ("scvi", "ilisi"): lambda s: 0.8 - 0.3 * s["imbalance"],
+    ...         ("harmony", "ilisi"): lambda s: 0.6 - 0.3 * s["imbalance"],
+    ...         ("pca", "ilisi"): lambda s: 0.3 - 0.3 * s["imbalance"],
+    ...     },
+    ...     noise=0.02,
+    ... )
+    >>> ms.tl.mixed_response(scores, "imbalance")[["metric_id", "slope", "practical_effect"]].round(2)
+      metric_id  slope  practical_effect
+    0     ilisi  -0.29             -0.29
     """
     import warnings
 
@@ -315,6 +478,24 @@ def metric_correlation(
     Returns
     -------
     Metric x metric correlation matrix.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> import metricscape as ms
+    >>> scores = pd.DataFrame(
+    ...     {
+    ...         "dataset_id": ["d1"] * 6 + ["d2"] * 6,
+    ...         "method_id": ["scvi", "scvi", "harmony", "harmony", "pca", "pca"] * 2,
+    ...         "metric_id": ["ari", "ilisi"] * 6,
+    ...         "metric_value": [0.9, 0.3, 0.7, 0.5, 0.4, 0.8, 0.8, 0.2, 0.75, 0.4, 0.3, 0.9],
+    ...     }
+    ... )
+    >>> ms.tl.metric_correlation(scores).round(3)
+    metric_id    ari  ilisi
+    metric_id
+    ari        1.000 -0.943
+    ilisi     -0.943  1.000
     """
     return _wide(df).corr(method=method)
 
@@ -332,6 +513,27 @@ def rank_agreement(df: pd.DataFrame, method: Literal["spearman", "kendall"] = "s
     Returns
     -------
     Metric x metric matrix of correlation between mean-over-dataset method scores.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> import metricscape as ms
+    >>> scores = pd.DataFrame(
+    ...     {
+    ...         "dataset_id": ["d1"] * 6 + ["d2"] * 6,
+    ...         "method_id": ["scvi", "scvi", "harmony", "harmony", "pca", "pca"] * 2,
+    ...         "metric_id": ["ari", "ilisi"] * 6,
+    ...         "metric_value": [0.9, 0.3, 0.7, 0.5, 0.4, 0.8, 0.8, 0.2, 0.75, 0.4, 0.3, 0.9],
+    ...     }
+    ... )
+
+    ``ari`` and ``ilisi`` rank the three methods in exactly opposite order:
+
+    >>> ms.tl.rank_agreement(scores)
+    metric_id  ari  ilisi
+    metric_id
+    ari        1.0   -1.0
+    ilisi     -1.0    1.0
     """
     mean = df.groupby(["method_id", "metric_id"])["metric_value"].mean().unstack()
     return mean.corr(method=method)
@@ -347,6 +549,22 @@ def control_separation(df: pd.DataFrame) -> pd.Series:
     -------
     Per-metric probability that a random positive-control score exceeds a random
     negative-control score (AUC; 0.5 = no separation), sorted descending.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> import metricscape as ms
+    >>> scores = pd.DataFrame(
+    ...     {
+    ...         "metric_id": ["ari"] * 4 + ["ilisi"] * 4,
+    ...         "control_type": ["positive", "positive", "negative", "negative"] * 2,
+    ...         "metric_value": [0.9, 0.8, 0.1, 0.2, 0.4, 0.5, 0.6, 0.3],
+    ...     }
+    ... )
+    >>> ms.tl.control_separation(scores)
+    ari      1.0
+    ilisi    0.5
+    Name: auc, dtype: float64
     """
     out = {}
     for metric, d in df.groupby("metric_id"):
@@ -365,11 +583,39 @@ def control_ordering(df: pd.DataFrame) -> pd.DataFrame:
 
     Requires ``control_type`` (see :func:`metricscape.pp.annotate_controls`).
 
+    Parameters
+    ----------
+    df
+        Long score table annotated with :func:`metricscape.pp.annotate_controls`.
+
     Returns
     -------
     Metric x role table of mean scores plus flags: ``negative_beats_positive`` (the metric
     rewards randomised embeddings, typical of batch-removal metrics) and
     ``baseline_beats_methods`` (unintegrated data scores higher than real methods).
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> import metricscape as ms
+    >>> scores = ms.sim.simulate_scores(
+    ...     ms.sim.SearchSpace({"imbalance": (0, 1)}).sample(20),
+    ...     {
+    ...         ("embed_cell_types", "ilisi"): lambda s: 0.6 - 0.4 * s["imbalance"],
+    ...         ("embed_cell_types", "ari"): lambda s: np.full(len(s), 0.9),
+    ...         ("shuffle_integration", "ilisi"): lambda s: 0.9 - 0.4 * s["imbalance"],
+    ...         ("shuffle_integration", "ari"): lambda s: np.full(len(s), 0.1),
+    ...         ("scvi", "ilisi"): lambda s: 0.8 - 0.4 * s["imbalance"],
+    ...         ("scvi", "ari"): lambda s: np.full(len(s), 0.7),
+    ...     },
+    ...     noise=0.02,
+    ... )
+    >>> order = ms.tl.control_ordering(ms.pp.annotate_controls(scores))
+    >>> order[["positive", "negative", "non-control", "negative_beats_positive"]].round(2)
+    control_type  positive  negative  non-control  negative_beats_positive
+    metric_id
+    ari               0.90       0.1         0.70                    False
+    ilisi             0.39       0.7         0.59                     True
     """
     out = df.groupby(["metric_id", "control_type"])["metric_value"].mean().unstack()
     for col in ("positive", "negative", "baseline", "non-control"):
@@ -390,6 +636,30 @@ def feature_correlation(
     ----------
     features
         One row per dataset (e.g. from :func:`metricscape.pp.dataset_feature_table`).
+    method
+        Correlation type.
+
+    Returns
+    -------
+    Feature x feature correlation matrix.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> import metricscape as ms
+    >>> features = pd.DataFrame(
+    ...     {
+    ...         "dataset_id": ["pancreas", "lung", "immune", "kidney"],
+    ...         "n_cells": [16_000, 580_000, 330_000, 39_000],
+    ...         "n_batches": [9, 14, 12, 11],
+    ...         "batch_imbalance_gini": [0.35, 0.66, 0.46, 0.27],
+    ...     }
+    ... )
+    >>> ms.tl.feature_correlation(features).round(2)
+                          n_cells  n_batches  batch_imbalance_gini
+    n_cells                   1.0        1.0                   0.8
+    n_batches                 1.0        1.0                   0.8
+    batch_imbalance_gini      0.8        0.8                   1.0
     """
     return features.select_dtypes("number").corr(method=method)
 
@@ -397,10 +667,33 @@ def feature_correlation(
 def covariate_spread(features: pd.DataFrame) -> pd.DataFrame:
     """How well datasets span each numeric feature.
 
+    Parameters
+    ----------
+    features
+        One row per dataset (e.g. from :func:`metricscape.pp.dataset_feature_table`).
+
     Returns
     -------
     Per-feature ``min``, ``max``, ``n_unique``, ``cv`` and ``gini`` across datasets. A low
     spread means the benchmark cannot inform about that property.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> import metricscape as ms
+    >>> features = pd.DataFrame(
+    ...     {
+    ...         "dataset_id": ["pancreas", "lung", "immune", "kidney"],
+    ...         "n_cells": [16_000, 580_000, 330_000, 39_000],
+    ...         "n_batches": [9, 14, 12, 11],
+    ...         "batch_imbalance_gini": [0.35, 0.66, 0.46, 0.27],
+    ...     }
+    ... )
+    >>> ms.tl.covariate_spread(features).round(2)
+                               min        max  n_unique    cv  gini
+    n_cells               16000.00  580000.00         4  0.96  0.51
+    n_batches                 9.00      14.00         4  0.16  0.09
+    batch_imbalance_gini      0.27       0.66         4  0.34  0.18
     """
     from .pp import coefficient_of_variation, gini
 
@@ -420,5 +713,34 @@ def coverage(df: pd.DataFrame, index: str = "metric_id", columns: str = "method_
     """Number of datasets scored per ``index`` x ``columns`` (e.g. to find failed metric runs).
 
     Use ``columns="run_id"`` with :func:`metricscape.io.read_runs` to compare benchmark runs.
+
+    Parameters
+    ----------
+    df
+        Long score table.
+    index, columns
+        Columns spanning the table.
+
+    Returns
+    -------
+    ``index`` x ``columns`` table of dataset counts.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> import metricscape as ms
+    >>> scores = pd.DataFrame(
+    ...     {
+    ...         "dataset_id": ["d1", "d2", "d1", "d2", "d1"],
+    ...         "method_id": ["scvi", "scvi", "scvi", "pca", "pca"],
+    ...         "metric_id": ["ari", "ari", "kbet", "ari", "kbet"],
+    ...         "metric_value": [0.8, 0.7, 0.4, 0.5, 0.2],
+    ...     }
+    ... )
+    >>> ms.tl.coverage(scores)
+    method_id  pca  scvi
+    metric_id
+    ari          1     2
+    kbet         1     1
     """
     return df.pivot_table(index=index, columns=columns, values="dataset_id", aggfunc="nunique", fill_value=0)

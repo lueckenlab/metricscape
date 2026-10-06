@@ -61,6 +61,23 @@ def annotate_controls(df: pd.DataFrame, controls: dict[str, str] | None = None) 
         Long score table.
     controls
         Mapping method id -> control role; defaults to :data:`~metricscape.pp.DEFAULT_CONTROLS`.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> import metricscape as ms
+    >>> df = pd.DataFrame({"method_id": ["scvi", "embed_cell_types", "shuffle_integration", "no_integration"]})
+    >>> ms.pp.annotate_controls(df)
+                 method_id control_type       control_group
+    0                 scvi  non-control  non-control method
+    1     embed_cell_types     positive      control method
+    2  shuffle_integration     negative      control method
+    3       no_integration     baseline      control method
+
+    Custom roles replace the defaults entirely:
+
+    >>> ms.pp.annotate_controls(df, {"scvi": "positive"})["control_type"].tolist()
+    ['positive', 'non-control', 'non-control', 'non-control']
     """
     controls = DEFAULT_CONTROLS if controls is None else controls
     out = df.copy()
@@ -84,6 +101,16 @@ def annotate_metric_types(
         Mapping metric id -> type; defaults to :data:`~metricscape.pp.DEFAULT_METRIC_TYPES`.
     default
         Type for unmapped metrics.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> import metricscape as ms
+    >>> ms.pp.annotate_metric_types(pd.DataFrame({"metric_id": ["ari", "ilisi", "my_metric"]}))
+       metric_id metric_type
+    0        ari         bio
+    1      ilisi       batch
+    2  my_metric       other
     """
     metric_types = DEFAULT_METRIC_TYPES if metric_types is None else metric_types
     out = df.copy()
@@ -103,7 +130,7 @@ def scale_by_controls(
     Parameters
     ----------
     df
-        Long score table annotated with :func:`annotate_controls`.
+        Long score table annotated with :func:`~metricscape.pp.annotate_controls`.
     control_types
         Control roles spanning the range.
 
@@ -111,6 +138,32 @@ def scale_by_controls(
     -------
     A copy with scaled ``metric_value`` and the original in ``metric_value_raw``. Groups whose
     controls are missing or constant become NaN.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> import metricscape as ms
+    >>> df = ms.pp.annotate_controls(
+    ...     pd.DataFrame(
+    ...         {
+    ...             "dataset_id": ["easy"] * 3 + ["hard"] * 3,
+    ...             "method_id": ["embed_cell_types", "shuffle_integration", "scvi"] * 2,
+    ...             "metric_id": "ari",
+    ...             "metric_value": [0.9, 0.1, 0.7, 0.5, 0.0, 0.4],
+    ...         }
+    ...     )
+    ... )
+
+    ``scvi`` has different raw scores but sits at a similar position between the controls:
+
+    >>> ms.pp.scale_by_controls(df)[["dataset_id", "method_id", "metric_value", "metric_value_raw"]]
+      dataset_id            method_id  metric_value  metric_value_raw
+    0       easy     embed_cell_types          1.00               0.9
+    1       easy  shuffle_integration          0.00               0.1
+    2       easy                 scvi          0.75               0.7
+    3       hard     embed_cell_types          1.00               0.5
+    4       hard  shuffle_integration          0.00               0.0
+    5       hard                 scvi          0.80               0.4
     """
     out = df.copy()
     ctrl = out[out["control_type"].isin(list(control_types))]
@@ -132,6 +185,25 @@ def gini(values) -> float:
 
     Unlike the coefficient of variation, it is bounded and based on all pairwise differences,
     so a single very large batch does not dominate it.
+
+    Parameters
+    ----------
+    values
+        Non-negative values, e.g. cells per batch.
+
+    Returns
+    -------
+    The Gini coefficient; 0 for empty or all-zero input.
+
+    Examples
+    --------
+    >>> import metricscape as ms
+    >>> ms.pp.gini([100, 100, 100, 100])
+    0.0
+    >>> round(ms.pp.gini([10, 20, 30, 340]), 3)
+    0.625
+    >>> round(ms.pp.gini([0, 0, 0, 400]), 3)
+    0.75
     """
     x = np.sort(np.asarray(values, dtype=float))
     if (x < 0).any():
@@ -143,7 +215,25 @@ def gini(values) -> float:
 
 
 def coefficient_of_variation(values) -> float:
-    """Standard deviation over mean (population standard deviation)."""
+    """Standard deviation over mean (population standard deviation).
+
+    Parameters
+    ----------
+    values
+        Values, e.g. cells per batch.
+
+    Returns
+    -------
+    The coefficient of variation; 0 if the mean is 0.
+
+    Examples
+    --------
+    >>> import metricscape as ms
+    >>> ms.pp.coefficient_of_variation([5, 5, 15, 15])
+    0.5
+    >>> round(ms.pp.coefficient_of_variation([1, 1, 1, 36]), 3)
+    1.554
+    """
     x = np.asarray(values, dtype=float)
     return float(x.std() / x.mean()) if x.mean() else 0.0
 
@@ -151,11 +241,36 @@ def coefficient_of_variation(values) -> float:
 def nesting(obs: pd.DataFrame, outer: str, inner: str) -> str:
     """Relationship between two annotation columns.
 
+    Parameters
+    ----------
+    obs
+        Per-cell annotations.
+    outer
+        Column of the candidate outer level (e.g. ``dataset``).
+    inner
+        Column of the candidate inner level (e.g. ``batch``).
+
     Returns
     -------
     ``"1:n"`` if every ``inner`` value belongs to exactly one ``outer`` value and some
     ``outer`` value has several (``inner`` is nested in ``outer``, e.g. batches in datasets),
     ``"n:1"`` for the reverse, ``"1:1"`` or ``"n:m"`` (crossed) otherwise.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> import metricscape as ms
+    >>> obs = pd.DataFrame(
+    ...     {
+    ...         "dataset": ["d1", "d1", "d2", "d2"],
+    ...         "batch": ["b1", "b2", "b3", "b4"],
+    ...         "assay": ["10x", "smart-seq", "10x", "smart-seq"],
+    ...     }
+    ... )
+    >>> ms.pp.nesting(obs, "dataset", "batch")
+    '1:n'
+    >>> ms.pp.nesting(obs, "dataset", "assay")
+    'n:m'
     """
     pairs = obs[[outer, inner]].drop_duplicates()
     inner_per_outer = pairs.groupby(outer, observed=True)[inner].nunique()
@@ -175,6 +290,27 @@ def isolated_labels(obs: pd.DataFrame, batch_key: str, label_key: str, threshold
     threshold
         Maximum number of batches for a label to count as isolated (default: the minimum over
         labels; no label is isolated if every label occurs in every batch).
+    obs
+        Per-cell annotations.
+    batch_key, label_key
+        Batch and cell-type columns.
+
+    Returns
+    -------
+    Sorted isolated labels.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> import metricscape as ms
+    >>> obs = pd.DataFrame(
+    ...     {
+    ...         "batch": ["b1", "b1", "b2", "b2", "b3"],
+    ...         "cell_type": ["T", "B", "T", "NK", "T"],
+    ...     }
+    ... )
+    >>> ms.pp.isolated_labels(obs, "batch", "cell_type")
+    ['B', 'NK']
     """
     per_label = obs.groupby(label_key, observed=True)[batch_key].nunique()
     n_batches = obs[batch_key].nunique()
@@ -208,7 +344,30 @@ def dataset_features(
     -------
     Mapping with dataset size, batch/cell-type counts, batch and cell-type imbalance (Gini and
     CV), cells per cell type (a granularity proxy), cell-type overlap between batches, scIB
-    isolated labels and, per nesting key, the :func:`nesting` relation and ``nested_in_<key>``.
+    isolated labels and, per nesting key, the :func:`~metricscape.pp.nesting` relation and ``nested_in_<key>``.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> import metricscape as ms
+    >>> data = ms.sim.simulate_dataset(
+    ...     n_cells=1000, n_batches=4, batch_imbalance=0.5, n_groups=2, cell_type_overlap=0.6
+    ... )
+    >>> feats = ms.pp.dataset_features(data.obs, nesting_keys=["batch_group"])
+    >>> pd.Series(feats)
+    n_cells                            1000
+    n_batches                             4
+    n_cell_types                          5
+    batch_imbalance_gini              0.501
+    batch_imbalance_cv             1.021376
+    cell_type_imbalance_gini         0.3112
+    cells_per_cell_type               200.0
+    cell_type_overlap                   0.6
+    n_batch_specific_cell_types           0
+    n_isolated_labels                     3
+    nesting_batch_group                 1:n
+    nested_in_batch_group                 1
+    dtype: object
     """
     batch_counts = obs[batch_key].value_counts()
     label_counts = obs[label_key].value_counts()
@@ -237,18 +396,30 @@ def dataset_features(
 
 
 def dataset_feature_table(datasets: Mapping[str, pd.DataFrame], **kwargs) -> pd.DataFrame:
-    """:func:`dataset_features` for several datasets.
+    """:func:`~metricscape.pp.dataset_features` for several datasets.
 
     Parameters
     ----------
     datasets
         Mapping dataset id -> ``obs``.
     kwargs
-        Passed to :func:`dataset_features`.
+        Passed to :func:`~metricscape.pp.dataset_features`.
 
     Returns
     -------
     One row per dataset with a ``dataset_id`` column, ready to use as ``MetricExplorer`` metadata.
+
+    Examples
+    --------
+    >>> import metricscape as ms
+    >>> datasets = {
+    ...     f"imbalance_{x}": ms.sim.simulate_dataset(n_cells=500, batch_imbalance=x).obs for x in (0.0, 0.3, 0.6)
+    ... }
+    >>> ms.pp.dataset_feature_table(datasets)[["dataset_id", "n_batches", "batch_imbalance_gini"]].round(2)
+          dataset_id  n_batches  batch_imbalance_gini
+    0  imbalance_0.0          4                   0.0
+    1  imbalance_0.3          4                   0.3
+    2  imbalance_0.6          4                   0.6
     """
     rows = [{"dataset_id": k, **dataset_features(obs, **kwargs)} for k, obs in datasets.items()]
     return pd.DataFrame(rows)

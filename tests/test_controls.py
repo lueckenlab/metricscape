@@ -36,3 +36,11 @@ def test_run_controls():
     assert out["shuffle_integration"].shape == (200, 4)
     assert out["embed_cell_types"].shape == (200, data.obs["cell_type"].nunique())
     assert isinstance(data.obs, pd.DataFrame)
+
+
+def test_pca_signs_are_deterministic():
+    X = np.random.default_rng(0).normal(size=(50, 6))
+    emb = ms.controls.pca(X, n_comps=3)
+    np.testing.assert_allclose(emb, ms.controls.pca(-X[:, ::-1] * -1, n_comps=3)[:, :3], atol=1e-8)
+    loadings = emb / np.linalg.norm(emb, axis=0)
+    assert (loadings[np.abs(loadings).argmax(axis=0), range(3)] > 0).all()

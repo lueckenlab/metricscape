@@ -6,6 +6,7 @@
 :hidden: true
 :maxdepth: 1
 
+notebooks/tutorial
 api.md
 changelog.md
 contributing.md

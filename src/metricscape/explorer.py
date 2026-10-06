@@ -25,8 +25,43 @@ class MetricExplorer:
 
     Examples
     --------
-    >>> ex = MetricExplorer(scores, metadata)  # doctest: +SKIP
-    >>> ex.response("batch_imbalance")  # doctest: +SKIP
+    Simulate a method whose ``ilisi`` drifts with batch imbalance, plus a positive
+    (``embed_cell_types``) and a negative (``shuffle_integration``) control:
+
+    >>> import numpy as np
+    >>> import metricscape as ms
+    >>> space = ms.sim.SearchSpace({"imbalance": (0, 1)}).sample(20)
+    >>> scores = ms.sim.simulate_scores(
+    ...     space,
+    ...     {
+    ...         ("scvi", "ilisi"): lambda s: 0.8 - 0.5 * s["imbalance"],
+    ...         ("scvi", "ari"): lambda s: np.full(len(s), 0.7),
+    ...         ("embed_cell_types", "ilisi"): lambda s: np.full(len(s), 0.4),
+    ...         ("embed_cell_types", "ari"): lambda s: np.full(len(s), 0.9),
+    ...         ("shuffle_integration", "ilisi"): lambda s: np.full(len(s), 0.6),
+    ...         ("shuffle_integration", "ari"): lambda s: np.full(len(s), 0.1),
+    ...     },
+    ...     noise=0.02,
+    ... )
+    >>> ex = ms.MetricExplorer(scores)
+
+    Only the real method's ``ilisi`` responds to imbalance:
+
+    >>> ex.response("imbalance").round(3)
+      metric_id method_id   n  slope  pvalue     r2
+    0       ari      scvi  20 -0.012   0.249  0.073
+    1     ilisi      scvi  20 -0.518   0.000  0.991
+
+    ``ari`` ranks the positive control above the negative one, ``ilisi`` does not
+    (shuffling mixes batches perfectly):
+
+    >>> ex.control_separation()
+    ari      1.0
+    ilisi    0.0
+    Name: auc, dtype: float64
+
+    For real benchmarks, read scores with :func:`metricscape.io.read_scores_yaml` and pass
+    per-dataset covariates as ``metadata``.
     """
 
     def __init__(

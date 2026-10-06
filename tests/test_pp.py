@@ -1,0 +1,103 @@
+import pandas as pd
+import pytest
+
+import metricscape as ms
+
+
+def _methods(*ids):
+    return pd.DataFrame({"method_id": ids, "metric_id": "ari", "metric_value": 0.5})
+
+
+def test_annotate_controls_default():
+    df = _methods("embed_cell_types", "shuffle_integration", "no_integration", "scvi")
+    out = ms.pp.annotate_controls(df)
+    assert out["control_type"].tolist() == ["positive", "negative", "baseline", "non-control"]
+    assert out["control_group"].tolist() == ["control method"] * 3 + ["non-control method"]
+    assert "control_type" not in df.columns  # input untouched
+
+
+def test_annotate_controls_custom():
+    out = ms.pp.annotate_controls(_methods("embed_cell_types", "perfect"), controls={"perfect": "positive"})
+    assert out["control_type"].tolist() == ["non-control", "positive"]
+
+
+def test_annotate_metric_types():
+    df = pd.DataFrame({"metric_id": ["ari", "ilisi", "my_metric"]})
+    assert ms.pp.annotate_metric_types(df)["metric_type"].tolist() == ["bio", "batch", "other"]
+    out = ms.pp.annotate_metric_types(df, {"my_metric": "custom"}, default="unknown")
+    assert out["metric_type"].tolist() == ["unknown", "unknown", "custom"]
+    assert "metric_type" not in df.columns
+
+
+def test_default_mappings_are_disjoint():
+    assert set(ms.pp.DEFAULT_METRIC_TYPES.values()) == {"bio", "batch"}
+    assert set(ms.pp.DEFAULT_CONTROLS.values()) == {"positive", "negative", "baseline"}
+
+
+def test_gini_and_cv():
+    assert ms.pp.gini([1, 1, 1]) == 0
+    assert ms.pp.gini([0, 0, 0, 10]) == pytest.approx(0.75)  # (n - 1) / n
+    assert ms.pp.gini([]) == 0
+    assert ms.pp.gini([1, 1, 1, 36]) > ms.pp.gini([5, 5, 15, 15])
+    with pytest.raises(ValueError, match="non-negative"):
+        ms.pp.gini([-1, 2])
+    assert ms.pp.coefficient_of_variation([5, 5, 15, 15]) == pytest.approx(0.5)
+    assert ms.pp.coefficient_of_variation([0, 0]) == 0
+
+
+@pytest.mark.parametrize(
+    ("outer", "inner", "expected"),
+    [
+        (["d1", "d1", "d2"], ["b1", "b2", "b3"], "1:n"),
+        (["d1", "d2", "d3"], ["b1", "b1", "b2"], "n:1"),
+        (["d1", "d2"], ["b1", "b2"], "1:1"),
+        (["d1", "d1", "d2", "d2"], ["b1", "b2", "b1", "b2"], "n:m"),
+    ],
+)
+def test_nesting(outer, inner, expected):
+    assert ms.pp.nesting(pd.DataFrame({"o": outer, "i": inner}), "o", "i") == expected
+
+
+def test_isolated_labels():
+    obs = pd.DataFrame({"batch": ["a", "a", "b", "b"], "ct": ["t", "u", "t", "t"]})
+    assert ms.pp.isolated_labels(obs, "batch", "ct") == ["u"]
+    assert ms.pp.isolated_labels(obs, "batch", "ct", threshold=2) == []  # every label in <= all batches
+    assert ms.pp.isolated_labels(obs.assign(ct="t"), "batch", "ct") == []
+
+
+def test_dataset_features():
+    obs = pd.DataFrame(
+        {
+            "batch": ["b1", "b1", "b2", "b2", "b3", "b3"],
+            "dataset": ["d1", "d1", "d1", "d1", "d2", "d2"],
+            "cell_type": ["t", "u", "t", "u", "t", "t"],
+        }
+    )
+    f = ms.pp.dataset_features(obs, nesting_keys=["dataset"], n_genes=100)
+    assert f["n_cells"] == 6 and f["n_batches"] == 3 and f["n_cell_types"] == 2 and f["n_genes"] == 100
+    assert f["batch_imbalance_gini"] == 0
+    assert f["cells_per_cell_type"] == 3
+    assert f["cell_type_overlap"] == pytest.approx(5 / 6)
+    assert f["n_batch_specific_cell_types"] == 0
+    assert f["n_isolated_labels"] == 1
+    assert f["nesting_dataset"] == "1:n" and f["nested_in_dataset"] == 1
+    table = ms.pp.dataset_feature_table({"x": obs, "y": obs.iloc[:4]})
+    assert table["dataset_id"].tolist() == ["x", "y"]
+    assert "nesting_dataset" not in table
+
+
+def test_scale_by_controls():
+    df = ms.pp.annotate_controls(
+        pd.DataFrame(
+            {
+                "dataset_id": ["d1"] * 3 + ["d2"] * 3,
+                "method_id": ["embed_cell_types", "shuffle_integration", "scvi"] * 2,
+                "metric_id": "ari",
+                "metric_value": [0.9, 0.1, 0.5, 0.5, 0.5, 0.7],
+            }
+        )
+    )
+    out = ms.pp.scale_by_controls(df)
+    assert out["metric_value"].iloc[:3].tolist() == pytest.approx([1, 0, 0.5])
+    assert out["metric_value"].iloc[3:].isna().all()  # constant controls
+    assert out["metric_value_raw"].tolist() == df["metric_value"].tolist()
