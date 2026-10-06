@@ -6,9 +6,12 @@ coverage:
   status:
     project:
       default:
-        # Require 1% coverage, i.e., always succeed
-        target: 1
-    patch: false
+        # fail if total coverage drops below 95%
+        target: 80%
+    patch:
+      default:
+        # lines changed in a PR should be tested too
+        target: 90%
     changes: false
 
 comment:
