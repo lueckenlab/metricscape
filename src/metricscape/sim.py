@@ -5,22 +5,25 @@ covariate (e.g. batch imbalance). A real space comes from dataset metadata; a si
 space is sampled from parameter ranges. Metric behaviour over a simulated space is either
 
 - generated directly from a response function (:func:`~metricscape.sim.simulate_scores`), or
-- measured by simulating data with known ground truth (:func:`~metricscape.sim.simulate_dataset`), integrating
-  it with method surrogates (:func:`~metricscape.sim.integrate`, :func:`~metricscape.sim.overcorrect`, :func:`~metricscape.sim.drift_islands`) and
-  controls (:mod:`metricscape.controls`), and scoring it with user metrics (:func:`~metricscape.sim.evaluate_space`).
+- measured by simulating :class:`~anndata.AnnData` datasets with known ground truth
+  (:func:`~metricscape.sim.simulate_dataset`), integrating them with method surrogates
+  (:func:`~metricscape.sim.integrate`, :func:`~metricscape.sim.overcorrect`,
+  :func:`~metricscape.sim.drift_islands`) and controls (:mod:`metricscape.controls`), and scoring
+  them with user metrics (:func:`~metricscape.sim.evaluate_space`).
 
-Perturbations of real datasets (:func:`~metricscape.sim.subsample_batches`, :func:`~metricscape.sim.pseudo_batches`,
-:func:`~metricscape.sim.restrict_cell_types`, :func:`~metricscape.sim.coarsen_labels`, :func:`~metricscape.sim.subset_by`) vary one dataset
+Perturbations of real AnnData datasets (:func:`~metricscape.sim.subsample_batches`,
+:func:`~metricscape.sim.pseudo_batches`, :func:`~metricscape.sim.restrict_cell_types`,
+:func:`~metricscape.sim.coarsen_labels`, :func:`~metricscape.sim.subset_by`) vary one dataset
 property while holding the rest of the dataset fixed.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from typing import Any
 
 import numpy as np
 import pandas as pd
+from anndata import AnnData
 
 from . import controls as _controls
 from .pp import gini
@@ -178,64 +181,6 @@ def batch_sizes(n_cells: int, n_batches: int, imbalance: float = 0.0) -> np.ndar
     return sizes
 
 
-class SimulatedData:
-    """A simulated dataset with known ground truth.
-
-    Parameters
-    ----------
-    X
-        Observed cells x dims matrix (biology + batch effects + noise).
-    obs
-        Per-cell ``batch``, ``batch_group`` (site the batch is nested in), ``cell_type`` and
-        ``cell_type_fine`` (sub-type) annotations.
-    batch_shift
-        Per-cell additive batch effect (batch + group component); ``X - batch_shift`` is the
-        perfectly integrated data.
-    params
-        Parameters used for the simulation.
-
-    Examples
-    --------
-    >>> import numpy as np
-    >>> import metricscape as ms
-    >>> data = ms.sim.simulate_dataset(n_cells=500, batch_effect=3)
-    >>> data.X.shape
-    (500, 10)
-
-    ``X_true`` is the oracle integration with batch effects removed:
-
-    >>> bool(np.allclose(data.X_true, data.X - data.batch_shift))
-    True
-    >>> data.obs.head(3)
-         batch batch_group cell_type cell_type_fine
-    0  batch_0     group_0      ct_1         ct_1.0
-    1  batch_0     group_0      ct_3         ct_3.0
-    2  batch_0     group_0      ct_2         ct_2.0
-    """
-
-    def __init__(self, X: np.ndarray, obs: pd.DataFrame, batch_shift: np.ndarray, params: dict[str, Any] | None = None):
-        self.X = X
-        self.obs = obs
-        self.batch_shift = batch_shift
-        self.params = {} if params is None else params
-
-    def __repr__(self) -> str:
-        return f"SimulatedData(n_cells={self.X.shape[0]}, n_dims={self.X.shape[1]}, obs={list(self.obs.columns)})"
-
-    @property
-    def X_true(self) -> np.ndarray:
-        """Data without batch effects (oracle integration)."""
-        return self.X - self.batch_shift
-
-    def to_anndata(self):
-        """Convert to :class:`anndata.AnnData` (requires ``anndata``), storing ``X_true`` in ``obsm``."""
-        import anndata as ad  # type: ignore[import-not-found]
-
-        return ad.AnnData(
-            X=self.X, obs=self.obs.copy(), obsm={"X_true": self.X_true}, uns={"sim_params": dict(self.params)}
-        )
-
-
 def simulate_dataset(
     n_cells: int = 2000,
     n_batches: int = 4,
@@ -251,7 +196,7 @@ def simulate_dataset(
     subtype_sep: float = 1.0,
     noise: float = 1.0,
     seed: int | None = 0,
-) -> SimulatedData:
+) -> AnnData:
     """Simulate a Gaussian-mixture dataset with controllable batch structure.
 
     Each cell is ``cell type mean + sub-type offset + group shift + batch shift + noise``.
@@ -271,26 +216,29 @@ def simulate_dataset(
     ----------
     n_cells, n_batches, n_cell_types, n_subtypes, n_dims, n_groups
         Sizes; rounded to integers.
+    batch_imbalance
+        Target Gini coefficient of batch sizes.
     batch_effect, group_effect
         Standard deviation of per-batch and per-group shift vectors.
+    cell_type_overlap
+        Fraction of cell types present in each batch.
     cell_type_sep, subtype_sep, noise
         Standard deviation of cell-type means, sub-type offsets and per-cell noise.
     seed
         Random seed.
-    batch_imbalance
-        Target Gini coefficient of batch sizes.
-    cell_type_overlap
-        Fraction of cell types present in each batch.
 
     Returns
     -------
-    The simulated dataset.
+    Annotated data matrix with the observed (batch-affected) features in ``X``,
+    ``batch``, ``batch_group``, ``cell_type`` and ``cell_type_fine`` in ``obs``, the perfectly
+    integrated data in ``obsm["X_true"]``, the per-cell batch effect in ``obsm["batch_shift"]``
+    and the parameters in ``uns["sim_params"]``.
 
     Examples
     --------
     >>> import pandas as pd
     >>> import metricscape as ms
-    >>> data = ms.sim.simulate_dataset(
+    >>> adata = ms.sim.simulate_dataset(
     ...     n_cells=1000,
     ...     n_batches=4,
     ...     n_cell_types=4,
@@ -299,17 +247,21 @@ def simulate_dataset(
     ...     group_effect=5,
     ...     cell_type_overlap=0.5,
     ... )
+    >>> adata.shape
+    (1000, 10)
+    >>> list(adata.obsm)
+    ['X_true', 'batch_shift']
 
     Imbalanced batches, each nested in one of two groups and holding half of the cell types:
 
-    >>> pd.crosstab(data.obs["batch"], data.obs["cell_type"])
+    >>> pd.crosstab(adata.obs["batch"], adata.obs["cell_type"])
     cell_type  ct_0  ct_1  ct_2  ct_3
     batch
     batch_0     271   312     0     0
     batch_1       0   107   109     0
     batch_2       0     0    60    61
     batch_3      39     0     0    41
-    >>> pd.crosstab(data.obs["batch"], data.obs["batch_group"])
+    >>> pd.crosstab(adata.obs["batch"], adata.obs["batch_group"])
     batch_group  group_0  group_1
     batch
     batch_0          583        0
@@ -346,102 +298,120 @@ def simulate_dataset(
     batch, group, ct, sub = (np.concatenate(p) for p in parts)
 
     shift = group_shift[group] + b_shift[batch]
-    X = ct_means[ct] + sub_offsets[ct, sub] + shift + rng.normal(0, noise, (len(ct), n_dims))
+    X_true = ct_means[ct] + sub_offsets[ct, sub] + rng.normal(0, noise, (len(ct), n_dims))
     obs = pd.DataFrame(
         {
             "batch": pd.Categorical([f"batch_{b}" for b in batch]),
             "batch_group": pd.Categorical([f"group_{g}" for g in group]),
             "cell_type": pd.Categorical([f"ct_{c}" for c in ct]),
             "cell_type_fine": pd.Categorical([f"ct_{c}.{s}" for c, s in zip(ct, sub, strict=True)]),
-        }
+        },
+        index=[f"cell_{i}" for i in range(len(ct))],
     )
-    return SimulatedData(X=X, obs=obs, batch_shift=shift, params=params)
+    return AnnData(
+        X=(X_true + shift).astype(np.float32),
+        obs=obs,
+        var=pd.DataFrame(index=[f"dim_{i}" for i in range(n_dims)]),
+        obsm={"X_true": X_true.astype(np.float32), "batch_shift": shift.astype(np.float32)},
+        uns={"sim_params": params},
+    )
 
 
 # --- method surrogates -----------------------------------------------------------------------
 
 
-def integrate(data: SimulatedData, strength: float = 1.0, nested_only: bool = False) -> np.ndarray:
+def _rep(adata: AnnData, use_rep: str | None) -> np.ndarray:
+    return np.asarray(adata.X if use_rep is None else adata.obsm[use_rep], dtype=float)
+
+
+def integrate(
+    adata: AnnData, strength: float = 1.0, nested_only: bool = False, group_key: str = "batch_group"
+) -> np.ndarray:
     """Remove a fraction of the known batch effect (dose-response surrogate of a method).
 
     Parameters
     ----------
-    data
-        Simulated dataset.
+    adata
+        Simulated dataset from :func:`~metricscape.sim.simulate_dataset` (uses ``obsm["batch_shift"]``).
     strength
         0 = unintegrated, 1 = oracle integration.
     nested_only
         Only remove the within-group batch component, leaving group (site) effects in place:
         a partially successful integration under nested batch effects.
+    group_key
+        Column in ``adata.obs`` with the group each batch is nested in.
 
     Returns
     -------
-    Integrated cells x dims matrix.
+    Integrated cells x dims embedding.
 
     Examples
     --------
     >>> import numpy as np
     >>> import metricscape as ms
-    >>> data = ms.sim.simulate_dataset(n_cells=500, n_groups=2, group_effect=5)
-    >>> bool(np.allclose(ms.sim.integrate(data), data.X_true))
+    >>> adata = ms.sim.simulate_dataset(n_cells=500, n_groups=2, group_effect=5)
+    >>> bool(np.allclose(ms.sim.integrate(adata), adata.obsm["X_true"], atol=1e-5))
     True
-    >>> bool(np.allclose(ms.sim.integrate(data, strength=0), data.X))
+    >>> bool(np.allclose(ms.sim.integrate(adata, strength=0), adata.X))
     True
 
     With ``nested_only``, the group (site) effect remains:
 
-    >>> residual = ms.sim.integrate(data, nested_only=True) - data.X_true
-    >>> group = data.obs["batch_group"].to_numpy()
-    >>> round(float(residual[group == "group_0"].std(axis=0).max()), 3)
-    0.0
+    >>> residual = ms.sim.integrate(adata, nested_only=True) - adata.obsm["X_true"]
+    >>> group = adata.obs["batch_group"].to_numpy()
+    >>> bool(np.allclose(residual[group == "group_0"].std(axis=0), 0, atol=1e-5))
+    True
     >>> bool(np.allclose(residual[group == "group_0"].mean(0), residual[group == "group_1"].mean(0)))
     False
     """
-    shift = data.batch_shift
+    shift = np.asarray(adata.obsm["batch_shift"], dtype=float)
     if nested_only:
+        groups = adata.obs[group_key].to_numpy()
         shift = shift.copy()
-        groups = data.obs["batch_group"].to_numpy()
         for g in pd.unique(groups):
             idx = groups == g
-            shift[idx] = data.batch_shift[idx] - data.batch_shift[idx].mean(axis=0)
-    return data.X - strength * shift
+            shift[idx] -= shift[idx].mean(axis=0)
+    return _rep(adata, None) - strength * shift
 
 
-def overcorrect(X: np.ndarray, labels, strength: float = 1.0) -> np.ndarray:
+def overcorrect(
+    adata: AnnData, label_key: str = "cell_type", use_rep: str | None = "X_true", strength: float = 1.0
+) -> np.ndarray:
     """Pull cells towards their label centroid, erasing within-label variation.
 
     ``strength=1`` collapses each label to a point, the limit of label-supervised methods
-    (and of the positive control :func:`metricscape.controls.embed_cell_types`); use coarse
+    (and of the positive control :func:`~metricscape.controls.embed_cell_types`); use coarse
     labels to also erase sub-types.
 
     Parameters
     ----------
-    X
-        Cells x dims matrix (e.g. ``data.X_true``).
-    labels
-        Label per cell; cells are pulled to their label centroid.
+    adata
+        Annotated data matrix.
+    label_key
+        Label column in ``adata.obs``; cells are pulled to their label centroid.
+    use_rep
+        Embedding in ``adata.obsm`` to start from (``None`` uses ``adata.X``).
     strength
         0 = unchanged, 1 = collapsed to centroids.
 
     Returns
     -------
-    Overcorrected cells x dims matrix.
+    Overcorrected cells x dims embedding.
 
     Examples
     --------
     >>> import numpy as np
     >>> import metricscape as ms
-    >>> data = ms.sim.simulate_dataset(n_cells=500, n_subtypes=3)
-    >>> labels = data.obs["cell_type"].to_numpy()
-    >>> emb = ms.sim.overcorrect(data.X_true, labels, strength=1)
+    >>> adata = ms.sim.simulate_dataset(n_cells=500, n_subtypes=3)
+    >>> emb = ms.sim.overcorrect(adata, label_key="cell_type", strength=1)
 
     Every cell type collapses to a point, erasing its sub-types:
 
-    >>> round(float(emb[labels == "ct_0"].std(axis=0).max()), 3)
+    >>> round(float(emb[adata.obs["cell_type"] == "ct_0"].std(axis=0).max()), 3)
     0.0
     """
-    X = np.asarray(X, dtype=float)
-    labels = np.asarray(labels)
+    X = _rep(adata, use_rep)
+    labels = adata.obs[label_key].to_numpy()
     out = X.copy()
     for lab in pd.unique(labels):
         idx = labels == lab
@@ -449,7 +419,13 @@ def overcorrect(X: np.ndarray, labels, strength: float = 1.0) -> np.ndarray:
     return out
 
 
-def drift_islands(X: np.ndarray, labels, scale: float | None = None, seed: int | None = 0) -> np.ndarray:
+def drift_islands(
+    adata: AnnData,
+    label_key: str = "cell_type",
+    use_rep: str | None = "X_true",
+    scale: float | None = None,
+    seed: int | None = 0,
+) -> np.ndarray:
     """Move each label's cells to a random location, keeping within-label structure.
 
     Mimics the *Islander* failure mode (Wang et al., 2025): clusters stay pure and
@@ -457,38 +433,40 @@ def drift_islands(X: np.ndarray, labels, scale: float | None = None, seed: int |
 
     Parameters
     ----------
+    adata
+        Annotated data matrix.
+    label_key
+        Label column in ``adata.obs``.
+    use_rep
+        Embedding in ``adata.obsm`` to start from (``None`` uses ``adata.X``).
     scale
         Standard deviation of the new centroids (default: that of the original centroids).
-    X
-        Cells x dims matrix.
-    labels
-        Label per cell.
     seed
         Random seed.
 
     Returns
     -------
-    Cells x dims matrix with relocated labels.
+    Cells x dims embedding with relocated labels.
 
     Examples
     --------
     >>> import numpy as np
     >>> import metricscape as ms
-    >>> data = ms.sim.simulate_dataset(n_cells=500)
-    >>> labels = data.obs["cell_type"].to_numpy()
-    >>> emb = ms.sim.drift_islands(data.X_true, labels, seed=1)
+    >>> adata = ms.sim.simulate_dataset(n_cells=500)
+    >>> emb = ms.sim.drift_islands(adata, seed=1)
 
     Within-cell-type structure is kept, the arrangement of cell types is not:
 
-    >>> idx = labels == "ct_0"
-    >>> bool(np.allclose(emb[idx] - emb[idx].mean(0), data.X_true[idx] - data.X_true[idx].mean(0)))
+    >>> idx = (adata.obs["cell_type"] == "ct_0").to_numpy()
+    >>> X = adata.obsm["X_true"][idx]
+    >>> bool(np.allclose(emb[idx] - emb[idx].mean(0), X - X.mean(0), atol=1e-5))
     True
-    >>> bool(np.allclose(emb[idx].mean(0), data.X_true[idx].mean(0)))
+    >>> bool(np.allclose(emb[idx].mean(0), X.mean(0)))
     False
     """
     rng = np.random.default_rng(seed)
-    X = np.asarray(X, dtype=float)
-    labels = np.asarray(labels)
+    X = _rep(adata, use_rep)
+    labels = adata.obs[label_key].to_numpy()
     uniq = pd.unique(labels)
     centroids = np.stack([X[labels == lab].mean(axis=0) for lab in uniq])
     scale = centroids.std() if scale is None else scale
@@ -501,19 +479,19 @@ def drift_islands(X: np.ndarray, labels, scale: float | None = None, seed: int |
 
 def control_methods(
     batch_key: str = "batch", label_key: str = "cell_type", n_comps: int = 50
-) -> dict[str, Callable[[SimulatedData], np.ndarray]]:
-    """OpenProblems control methods as ``data -> embedding`` callables for :func:`~metricscape.sim.evaluate_space`.
+) -> dict[str, Callable[[AnnData], np.ndarray]]:
+    """OpenProblems control methods as ``adata -> embedding`` callables for :func:`~metricscape.sim.evaluate_space`.
 
     Parameters
     ----------
     batch_key, label_key
-        Batch and cell-type columns of the simulated ``obs``.
+        Batch and cell-type columns of ``adata.obs``.
     n_comps
-        PCA components (capped at the number of simulated dimensions).
+        PCA components (capped at the number of features).
 
     Returns
     -------
-    Mapping control id -> ``f(data) -> embedding``.
+    Mapping control id -> ``f(adata) -> embedding``.
 
     Examples
     --------
@@ -521,39 +499,48 @@ def control_methods(
     >>> methods = ms.sim.control_methods()
     >>> sorted(methods)
     ['embed_cell_types', 'embed_cell_types_jittered', 'no_integration', 'no_integration_batch', 'shuffle_integration', 'shuffle_integration_by_batch', 'shuffle_integration_by_cell_type']
-    >>> data = ms.sim.simulate_dataset(n_cells=200)
-    >>> methods["embed_cell_types"](data).shape
-    (200, 5)
+    >>> adata = ms.sim.simulate_dataset(n_cells=200)
+    >>> methods["no_integration"](adata).shape
+    (200, 10)
     """
 
     def make(name):
-        return lambda d: _controls.run_controls(
-            d.X, d.obs, batch_key, label_key, controls=[name], n_comps=min(n_comps, d.X.shape[1])
-        )[name]
+        def run(adata: AnnData) -> np.ndarray:
+            _controls.run_controls(
+                adata, batch_key, label_key, controls=[name], n_comps=min(n_comps, adata.n_vars), key_prefix="_tmp_"
+            )
+            return np.asarray(adata.obsm.pop(f"_tmp_{name}"))
+
+        return run
 
     return {name: make(name) for name in _controls.CONTROL_TYPES}
 
 
 def evaluate_space(
     space: pd.DataFrame,
-    metrics: Mapping[str, Callable[[np.ndarray, pd.DataFrame], float]],
-    methods: Mapping[str, Callable[[SimulatedData], np.ndarray]] | None = None,
-    simulate: Callable[..., SimulatedData] = simulate_dataset,
+    metrics: Mapping[str, Callable[[AnnData, str], float]],
+    methods: Mapping[str, Callable[[AnnData], np.ndarray]] | None = None,
+    simulate: Callable[..., AnnData] = simulate_dataset,
     seed: int | None = 0,
 ) -> pd.DataFrame:
     """Simulate a dataset per search-space point, integrate it and compute metrics.
+
+    Each method's embedding is stored in ``adata.obsm["X_<method>"]`` and every metric is called
+    as ``metric(adata, use_rep)`` with that key, following the ``use_rep`` convention of
+    :func:`scanpy.pp.neighbors`.
 
     Parameters
     ----------
     space
         Search-space points; each column is passed to ``simulate`` as a keyword argument.
     metrics
-        Mapping metric id -> ``f(embedding, obs) -> float`` (e.g. wrappers of ``scib-metrics``).
+        Mapping metric id -> ``f(adata, use_rep) -> float`` (e.g. wrappers of ``scib-metrics``).
     methods
-        Mapping method id -> ``f(data) -> embedding``. Defaults to the oracle
-        (:func:`~metricscape.sim.integrate`), the unintegrated data and :func:`~metricscape.sim.control_methods`.
+        Mapping method id -> ``f(adata) -> embedding``. Defaults to the oracle
+        (:func:`~metricscape.sim.integrate`), the unintegrated data and
+        :func:`~metricscape.sim.control_methods`.
     simulate
-        Dataset simulator taking the covariates and ``seed``.
+        Dataset simulator taking the covariates and ``seed`` and returning an AnnData.
     seed
         Base seed; point ``i`` uses ``seed + i``.
 
@@ -564,37 +551,44 @@ def evaluate_space(
     Examples
     --------
     >>> import numpy as np
+    >>> import pandas as pd
+    >>> import scanpy as sc
     >>> import metricscape as ms
-    >>> def same_batch_neighbour(emb, obs):
-    ...     # toy metric: fraction of cells whose nearest neighbour is from another batch
-    ...     d = ((emb[:, None] - emb[None]) ** 2).sum(-1)
-    ...     np.fill_diagonal(d, np.inf)
-    ...     batch = obs["batch"].to_numpy()
-    ...     return float((batch[d.argmin(1)] != batch).mean())
-    >>> space = ms.sim.SearchSpace({"batch_effect": (0, 10)}).grid(3).assign(n_cells=200)
+
+    A toy batch-mixing metric on a :func:`scanpy.pp.neighbors` graph: the fraction of neighbours from another batch.
+
+    >>> def batch_mixing(adata, use_rep):
+    ...     sc.pp.neighbors(adata, use_rep=use_rep, n_neighbors=10, key_added=use_rep)
+    ...     knn = adata.obsp[f"{use_rep}_distances"].copy()
+    ...     knn.data[:] = 1  # neighbours at distance 0 are stored explicitly
+    ...     onehot = pd.get_dummies(adata.obs["batch"]).to_numpy(float)
+    ...     same = np.asarray((knn @ onehot * onehot).sum(1)) / np.asarray(knn.sum(1)).ravel()
+    ...     return float(1 - same.mean())
+    >>> space = ms.sim.SearchSpace({"batch_effect": (0, 10)}).grid(3).assign(n_cells=300)
     >>> scores = ms.sim.evaluate_space(
     ...     space,
-    ...     metrics={"mixing": same_batch_neighbour},
-    ...     methods={"oracle": ms.sim.integrate, "unintegrated": lambda d: d.X},
+    ...     metrics={"mixing": batch_mixing},
+    ...     methods={"oracle": ms.sim.integrate, "unintegrated": lambda a: a.X},
     ... )
     >>> scores.round(2)[["dataset_id", "batch_effect", "method_id", "metric_value"]]
       dataset_id  batch_effect     method_id  metric_value
-    0      sim_0           0.0        oracle          0.77
-    1      sim_0           0.0  unintegrated          0.77
-    2      sim_1           5.0        oracle          0.78
-    3      sim_1           5.0  unintegrated          0.00
-    4      sim_2          10.0        oracle          0.71
+    0      sim_0           0.0        oracle          0.75
+    1      sim_0           0.0  unintegrated          0.75
+    2      sim_1           5.0        oracle          0.74
+    3      sim_1           5.0  unintegrated          0.01
+    4      sim_2          10.0        oracle          0.73
     5      sim_2          10.0  unintegrated          0.00
     """
     if methods is None:
-        methods = {"oracle": integrate, "unintegrated": lambda d: d.X, **control_methods()}
+        methods = {"oracle": integrate, "unintegrated": lambda a: np.asarray(a.X), **control_methods()}
     base = space.reset_index(drop=True)
     rows = []
     for i, (_, row) in enumerate(base.iterrows()):
         point = {str(k): v for k, v in row.items()}
-        data = simulate(**point, seed=None if seed is None else seed + i)
+        adata = simulate(**point, seed=None if seed is None else seed + i)
         for method, fn in methods.items():
-            emb = fn(data)
+            key = f"X_{method}"
+            adata.obsm[key] = fn(adata)
             for metric, mfn in metrics.items():
                 rows.append(
                     {
@@ -602,7 +596,7 @@ def evaluate_space(
                         "method_id": method,
                         "metric_id": metric,
                         **point,
-                        "metric_value": float(mfn(emb, data.obs)),
+                        "metric_value": float(mfn(adata, key)),
                     }
                 )
     return pd.DataFrame(rows)
@@ -611,91 +605,94 @@ def evaluate_space(
 # --- perturbations of real datasets ----------------------------------------------------------
 
 
-def subsample_batches(batch, imbalance: float, seed: int | None = 0) -> np.ndarray:
+def subsample_batches(adata: AnnData, imbalance: float, batch_key: str = "batch", seed: int | None = 0) -> AnnData:
     """Downsample cells so batch sizes reach a target Gini coefficient.
 
-    Batch sizes are set to the power-law profile of :func:`~metricscape.sim.batch_sizes`, scaled to the
-    largest size reachable without upsampling; batches keep their size rank.
+    Batch sizes are set to the power-law profile of :func:`~metricscape.sim.batch_sizes`, scaled to
+    the largest size reachable without upsampling; batches keep their size rank.
 
     Parameters
     ----------
-    batch
-        Batch label per cell.
+    adata
+        Annotated data matrix.
     imbalance
         Target Gini coefficient.
+    batch_key
+        Batch column in ``adata.obs``.
     seed
         Random seed.
 
     Returns
     -------
-    Sorted indices of the cells to keep.
+    Subsampled copy of ``adata`` (cells keep their original order).
 
     Examples
     --------
-    >>> import numpy as np
-    >>> import pandas as pd
     >>> import metricscape as ms
-    >>> batch = np.repeat(["a", "b", "c", "d"], [400, 300, 200, 100])
-    >>> round(ms.pp.gini(pd.Series(batch).value_counts()), 2)
-    0.25
-    >>> keep = ms.sim.subsample_batches(batch, imbalance=0.5)
-    >>> pd.Series(batch[keep]).value_counts()
-    a    400
-    b    107
-    c     49
-    d     28
-    Name: count, dtype: int64
-    >>> round(ms.pp.gini(pd.Series(batch[keep]).value_counts()), 2)
+    >>> adata = ms.sim.simulate_dataset(n_cells=1000, batch_imbalance=0.1)
+    >>> round(ms.pp.gini(adata.obs["batch"].value_counts()), 2)
+    0.1
+    >>> sub = ms.sim.subsample_batches(adata, imbalance=0.5)
+    >>> sub.n_obs
+    475
+    >>> round(ms.pp.gini(sub.obs["batch"].value_counts()), 2)
     0.5
     """
     rng = np.random.default_rng(seed)
-    counts = pd.Series(np.asarray(batch)).value_counts()
+    batch = adata.obs[batch_key].to_numpy()
+    counts = pd.Series(batch).value_counts()
     profile = batch_sizes(10**6, len(counts), imbalance) / 10**6
     total = (counts.to_numpy() / profile).min()
     target = np.maximum(1, np.floor(profile * total)).astype(int)
-    batch = np.asarray(batch)
     keep = [rng.choice(np.flatnonzero(batch == b), n, replace=False) for b, n in zip(counts.index, target, strict=True)]
-    return np.sort(np.concatenate(keep))
+    return adata[np.sort(np.concatenate(keep))].copy()
 
 
-def pseudo_batches(n_cells: int, n_batches: int = 2, imbalance: float = 0.0, seed: int | None = 0) -> np.ndarray:
-    """Random batch labels without any batch effect (null scenario).
+def pseudo_batches(
+    adata: AnnData, n_batches: int = 2, imbalance: float = 0.0, key_added: str = "pseudo_batch", seed: int | None = 0
+) -> None:
+    """Assign random batch labels without any batch effect (null scenario).
 
     A well-calibrated metric should report perfect mixing and integration methods should
     leave the data unchanged (Antonsson & Melsted, 2025).
 
     Parameters
     ----------
-    n_cells
-        Number of cells.
+    adata
+        Annotated data matrix; modified in place.
     n_batches
         Number of pseudo batches.
     imbalance
         Target Gini coefficient of pseudo-batch sizes.
+    key_added
+        Column of ``adata.obs`` to store the labels in.
     seed
         Random seed.
 
-    Returns
-    -------
-    Randomly assigned pseudo-batch label per cell.
-
     Examples
     --------
-    >>> import pandas as pd
     >>> import metricscape as ms
-    >>> batch = ms.sim.pseudo_batches(1000, n_batches=3, imbalance=0.3)
-    >>> pd.Series(batch).value_counts()
+    >>> adata = ms.sim.simulate_dataset(n_cells=1000)
+    >>> ms.sim.pseudo_batches(adata, n_batches=3, imbalance=0.3)
+    >>> adata.obs["pseudo_batch"].value_counts()
+    pseudo_batch
     pseudo_0    601
     pseudo_1    250
     pseudo_2    149
     Name: count, dtype: int64
     """
-    sizes = batch_sizes(n_cells, n_batches, imbalance)
+    sizes = batch_sizes(adata.n_obs, n_batches, imbalance)
     labels = np.repeat([f"pseudo_{i}" for i in range(len(sizes))], sizes)
-    return np.random.default_rng(seed).permutation(labels)
+    adata.obs[key_added] = pd.Categorical(np.random.default_rng(seed).permutation(labels))
 
 
-def restrict_cell_types(batch, labels, cell_type_overlap: float, seed: int | None = 0) -> np.ndarray:
+def restrict_cell_types(
+    adata: AnnData,
+    cell_type_overlap: float,
+    batch_key: str = "batch",
+    label_key: str = "cell_type",
+    seed: int | None = 0,
+) -> AnnData:
     """Drop cell types from batches so each batch keeps a fraction of its cell types.
 
     Creates partial cell-type overlap between batches (the iLISI/kBET failure case) in a real
@@ -703,27 +700,26 @@ def restrict_cell_types(batch, labels, cell_type_overlap: float, seed: int | Non
 
     Parameters
     ----------
-    batch
-        Batch label per cell.
-    labels
-        Cell-type label per cell.
+    adata
+        Annotated data matrix.
     cell_type_overlap
         Fraction of its cell types each batch keeps.
+    batch_key, label_key
+        Batch and cell-type columns in ``adata.obs``.
     seed
         Random seed.
 
     Returns
     -------
-    Sorted indices of the cells to keep.
+    Subset copy of ``adata``.
 
     Examples
     --------
     >>> import pandas as pd
     >>> import metricscape as ms
-    >>> data = ms.sim.simulate_dataset(n_cells=1000, n_batches=3, n_cell_types=4)
-    >>> keep = ms.sim.restrict_cell_types(data.obs["batch"], data.obs["cell_type"], cell_type_overlap=0.5)
-    >>> obs = data.obs.iloc[keep]
-    >>> pd.crosstab(obs["batch"], obs["cell_type"])
+    >>> adata = ms.sim.simulate_dataset(n_cells=1000, n_batches=3, n_cell_types=4)
+    >>> sub = ms.sim.restrict_cell_types(adata, cell_type_overlap=0.5)
+    >>> pd.crosstab(sub.obs["batch"], sub.obs["cell_type"])
     cell_type  ct_0  ct_1  ct_2  ct_3
     batch
     batch_0       0    75    89     0
@@ -731,7 +727,7 @@ def restrict_cell_types(batch, labels, cell_type_overlap: float, seed: int | Non
     batch_2      97     0     0    84
     """
     rng = np.random.default_rng(seed)
-    batch, labels = np.asarray(batch), np.asarray(labels)
+    batch, labels = adata.obs[batch_key].to_numpy(), adata.obs[label_key].to_numpy()
     keep_pairs = set()
     for b in pd.unique(batch):
         types = pd.unique(labels[batch == b])
@@ -741,33 +737,38 @@ def restrict_cell_types(batch, labels, cell_type_overlap: float, seed: int | Non
         if not any(p[1] == t for p in keep_pairs):
             keep_pairs.add((rng.choice(pd.unique(batch[labels == t])), t))
     mask = np.array([(b, t) in keep_pairs for b, t in zip(batch, labels, strict=True)])
-    return np.flatnonzero(mask)
+    return adata[mask].copy()
 
 
-def coarsen_labels(labels, mapping: Mapping[str, str]) -> np.ndarray:
-    """Map fine labels to coarser ones (unmapped labels are kept), to vary annotation granularity.
+def coarsen_labels(
+    adata: AnnData, mapping: Mapping[str, str], label_key: str = "cell_type", key_added: str | None = None
+) -> None:
+    """Map fine labels to coarser ones to vary annotation granularity.
 
     Parameters
     ----------
-    labels
-        Label per cell.
+    adata
+        Annotated data matrix; modified in place.
     mapping
-        Mapping fine label -> coarse label.
-
-    Returns
-    -------
-    Coarse label per cell.
+        Mapping fine label -> coarse label; unmapped labels are kept.
+    label_key
+        Label column in ``adata.obs``.
+    key_added
+        Column to store the coarse labels in (default: ``f"{label_key}_coarse"``).
 
     Examples
     --------
     >>> import metricscape as ms
-    >>> ms.sim.coarsen_labels(["CD4 T", "CD8 T", "B"], {"CD4 T": "T", "CD8 T": "T"})
-    array(['T', 'T', 'B'], dtype=object)
+    >>> adata = ms.sim.simulate_dataset(n_cells=100, n_subtypes=2)
+    >>> ms.sim.coarsen_labels(adata, {"ct_0.0": "ct_0", "ct_0.1": "ct_0"}, label_key="cell_type_fine")
+    >>> sorted(adata.obs["cell_type_fine_coarse"].unique())
+    ['ct_0', 'ct_1.0', 'ct_1.1', 'ct_2.0', 'ct_2.1', 'ct_3.0', 'ct_3.1', 'ct_4.0', 'ct_4.1']
     """
-    return pd.Series(np.asarray(labels)).map(lambda x: mapping.get(x, x)).to_numpy()
+    coarse = adata.obs[label_key].astype(str).map(lambda x: mapping.get(x, x))
+    adata.obs[key_added or f"{label_key}_coarse"] = pd.Categorical(coarse)
 
 
-def subset_by(obs: pd.DataFrame, key: str, min_cells: int = 0) -> dict[str, np.ndarray]:
+def subset_by(adata: AnnData, key: str, min_cells: int = 0) -> dict[str, AnnData]:
     """Split a dataset into sub-datasets by a biological covariate (e.g. lineage, tissue).
 
     Augments a benchmark with more, smaller datasets that span a wider range of dataset
@@ -775,25 +776,23 @@ def subset_by(obs: pd.DataFrame, key: str, min_cells: int = 0) -> dict[str, np.n
 
     Parameters
     ----------
-    obs
-        Per-cell annotations.
+    adata
+        Annotated data matrix.
     key
-        Column to split by.
+        Column of ``adata.obs`` to split by.
     min_cells
         Minimum cells per subset.
 
     Returns
     -------
-    Mapping category -> indices of its cells, for categories with at least ``min_cells`` cells.
+    Mapping category -> copy of its cells, for categories with at least ``min_cells`` cells.
 
     Examples
     --------
-    >>> import pandas as pd
     >>> import metricscape as ms
-    >>> obs = pd.DataFrame({"tissue": ["lung"] * 5 + ["liver"] * 3 + ["skin"]})
-    >>> ms.sim.subset_by(obs, "tissue", min_cells=2)
-    {'lung': array([0, 1, 2, 3, 4]), 'liver': array([5, 6, 7])}
+    >>> adata = ms.sim.simulate_dataset(n_cells=600, n_groups=2)
+    >>> {group: sub.n_obs for group, sub in ms.sim.subset_by(adata, "batch_group").items()}
+    {'group_0': 300, 'group_1': 300}
     """
-    values = obs[key].to_numpy()
-    out = {str(v): np.flatnonzero(values == v) for v in pd.unique(values)}
-    return {k: v for k, v in out.items() if len(v) >= min_cells}
+    values = adata.obs[key].to_numpy()
+    return {str(v): adata[values == v].copy() for v in pd.unique(values) if (values == v).sum() >= min_cells}

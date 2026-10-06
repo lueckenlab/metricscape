@@ -102,7 +102,6 @@ NumPy ports of the [OpenProblems batch-integration](https://github.com/openprobl
     :toctree: generated
 
     sim.simulate_dataset
-    sim.SimulatedData
     sim.batch_sizes
     sim.integrate
     sim.overcorrect

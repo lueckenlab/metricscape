@@ -19,17 +19,20 @@ A *search space* is a set of points (datasets) described by covariates such as b
 - `tl.metric_correlation` / `tl.rank_agreement` / `tl.metric_feature_correlation` – redundancy and confounding.
 - `pp.scale_by_controls` – rescale scores to the per-dataset control range before comparing datasets.
 
+Scores are long-format tables; input data are [AnnData](https://anndata.readthedocs.io) objects.
 Search spaces can be built in three ways:
 
-1. **Real datasets** – read OpenProblems runs (`io.read_runs`) and describe datasets with `pp.dataset_features`
-   (batch-size Gini/CV, nesting, cell-type overlap, isolated labels, granularity proxy).
-2. **Perturbed real datasets** – vary one property within a dataset: `sim.subsample_batches` (imbalance),
+1. **Real datasets** – read OpenProblems runs (`io.read_runs`) and describe each dataset's AnnData with
+   `pp.dataset_features` (batch-size Gini/CV, nesting, cell-type overlap, isolated labels, granularity proxy).
+2. **Perturbed real datasets** – vary one property within an AnnData: `sim.subsample_batches` (imbalance),
    `sim.restrict_cell_types` (partial overlap), `sim.coarsen_labels` (granularity), `sim.pseudo_batches` (null),
    `sim.subset_by` (more, smaller datasets).
-3. **Simulated datasets** – `sim.simulate_dataset` with known ground truth (imbalance, nested batch effects, partial
-   overlap, sub-types), integrated by surrogates (`sim.integrate`, `sim.overcorrect`, `sim.drift_islands`) and the
-   [OpenProblems control methods](https://github.com/openproblems-bio/task_batch_integration) (`metricscape.controls`),
-   then scored with any metric (e.g. `scib-metrics`) via `sim.evaluate_space`.
+3. **Simulated datasets** – `sim.simulate_dataset` returns an AnnData with known ground truth (imbalance, nested batch
+   effects, partial overlap, sub-types; perfectly integrated data in `obsm["X_true"]`), integrated by surrogates
+   (`sim.integrate`, `sim.overcorrect`, `sim.drift_islands`) and the
+   [OpenProblems control methods](https://github.com/openproblems-bio/task_batch_integration) (`metricscape.controls`,
+   using `scanpy` for PCA), then scored with any `metric(adata, use_rep)` (e.g. `scib-metrics` wrappers) via
+   `sim.evaluate_space`.
 
 ```python
 import metricscape as ms
@@ -43,8 +46,11 @@ ex.scaled().pooled_response("batch_imbalance_gini")
 
 # simulated datasets scored by your metrics
 space = ms.sim.SearchSpace({"batch_imbalance": (0, 0.8), "group_effect": (0, 5)}).sample(30)
-sim = ms.sim.evaluate_space(space, {"ilisi": my_ilisi, "ari": my_ari})  # f(embedding, obs) -> float
+sim = ms.sim.evaluate_space(space, {"ilisi": my_ilisi, "ari": my_ari})  # f(adata, use_rep) -> float
 ms.MetricExplorer(sim).control_drift("batch_imbalance")
+
+# OpenProblems controls on a real dataset, stored in adata.obsm["X_<control>"]
+ms.controls.run_controls(adata, batch_key="batch", label_key="cell_type", layer="normalized")
 ```
 
 ## Getting started

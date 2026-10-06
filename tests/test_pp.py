@@ -1,3 +1,5 @@
+import anndata as ad
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -55,14 +57,15 @@ def test_gini_and_cv():
     ],
 )
 def test_nesting(outer, inner, expected):
-    assert ms.pp.nesting(pd.DataFrame({"o": outer, "i": inner}), "o", "i") == expected
+    obs = pd.DataFrame({"o": outer, "i": inner}, index=[f"c{i}" for i in range(len(outer))])
+    assert ms.pp.nesting(ad.AnnData(obs=obs), "o", "i") == expected
 
 
 def test_isolated_labels():
-    obs = pd.DataFrame({"batch": ["a", "a", "b", "b"], "ct": ["t", "u", "t", "t"]})
-    assert ms.pp.isolated_labels(obs, "batch", "ct") == ["u"]
-    assert ms.pp.isolated_labels(obs, "batch", "ct", threshold=2) == []  # every label in <= all batches
-    assert ms.pp.isolated_labels(obs.assign(ct="t"), "batch", "ct") == []
+    obs = pd.DataFrame({"batch": ["a", "a", "b", "b"], "ct": ["t", "u", "t", "t"]}, index=list("abcd"))
+    assert ms.pp.isolated_labels(ad.AnnData(obs=obs), label_key="ct") == ["u"]
+    assert ms.pp.isolated_labels(ad.AnnData(obs=obs), label_key="ct", threshold=2) == []  # threshold >= n batches
+    assert ms.pp.isolated_labels(ad.AnnData(obs=obs.assign(ct="t")), label_key="ct") == []
 
 
 def test_dataset_features():
@@ -73,7 +76,8 @@ def test_dataset_features():
             "cell_type": ["t", "u", "t", "u", "t", "t"],
         }
     )
-    f = ms.pp.dataset_features(obs, nesting_keys=["dataset"], n_genes=100)
+    adata = ad.AnnData(X=np.zeros((6, 100)), obs=obs.set_axis([f"c{i}" for i in range(6)]))
+    f = ms.pp.dataset_features(adata, nesting_keys=["dataset"])
     assert f["n_cells"] == 6 and f["n_batches"] == 3 and f["n_cell_types"] == 2 and f["n_genes"] == 100
     assert f["batch_imbalance_gini"] == 0
     assert f["cells_per_cell_type"] == 3
@@ -81,7 +85,7 @@ def test_dataset_features():
     assert f["n_batch_specific_cell_types"] == 0
     assert f["n_isolated_labels"] == 1
     assert f["nesting_dataset"] == "1:n" and f["nested_in_dataset"] == 1
-    table = ms.pp.dataset_feature_table({"x": obs, "y": obs.iloc[:4]})
+    table = ms.pp.dataset_feature_table({"x": adata, "y": adata[:4]})
     assert table["dataset_id"].tolist() == ["x", "y"]
     assert "nesting_dataset" not in table
 

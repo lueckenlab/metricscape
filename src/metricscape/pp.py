@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from typing import cast
 
 import numpy as np
 import pandas as pd
+from anndata import AnnData
 
 from .controls import CONTROL_TYPES
 
@@ -180,6 +182,10 @@ def scale_by_controls(
 # --- dataset features ------------------------------------------------------------------------
 
 
+def _obs(adata: AnnData) -> pd.DataFrame:
+    return cast(pd.DataFrame, adata.obs)
+
+
 def gini(values) -> float:
     """Gini coefficient of non-negative values (0 = equal, ``(n - 1) / n`` = maximally unequal).
 
@@ -238,13 +244,13 @@ def coefficient_of_variation(values) -> float:
     return float(x.std() / x.mean()) if x.mean() else 0.0
 
 
-def nesting(obs: pd.DataFrame, outer: str, inner: str) -> str:
-    """Relationship between two annotation columns.
+def nesting(adata: AnnData, outer: str, inner: str) -> str:
+    """Relationship between two ``adata.obs`` columns.
 
     Parameters
     ----------
-    obs
-        Per-cell annotations.
+    adata
+        Annotated data matrix.
     outer
         Column of the candidate outer level (e.g. ``dataset``).
     inner
@@ -258,21 +264,25 @@ def nesting(obs: pd.DataFrame, outer: str, inner: str) -> str:
 
     Examples
     --------
+    >>> import anndata as ad
     >>> import pandas as pd
     >>> import metricscape as ms
-    >>> obs = pd.DataFrame(
-    ...     {
-    ...         "dataset": ["d1", "d1", "d2", "d2"],
-    ...         "batch": ["b1", "b2", "b3", "b4"],
-    ...         "assay": ["10x", "smart-seq", "10x", "smart-seq"],
-    ...     }
+    >>> adata = ad.AnnData(
+    ...     obs=pd.DataFrame(
+    ...         {
+    ...             "dataset": ["d1", "d1", "d2", "d2"],
+    ...             "batch": ["b1", "b2", "b3", "b4"],
+    ...             "assay": ["10x", "smart-seq", "10x", "smart-seq"],
+    ...         },
+    ...         index=["c1", "c2", "c3", "c4"],
+    ...     )
     ... )
-    >>> ms.pp.nesting(obs, "dataset", "batch")
+    >>> ms.pp.nesting(adata, "dataset", "batch")
     '1:n'
-    >>> ms.pp.nesting(obs, "dataset", "assay")
+    >>> ms.pp.nesting(adata, "dataset", "assay")
     'n:m'
     """
-    pairs = obs[[outer, inner]].drop_duplicates()
+    pairs = _obs(adata)[[outer, inner]].drop_duplicates()
     inner_per_outer = pairs.groupby(outer, observed=True)[inner].nunique()
     outer_per_inner = pairs.groupby(inner, observed=True)[outer].nunique()
     if (outer_per_inner == 1).all():
@@ -282,18 +292,20 @@ def nesting(obs: pd.DataFrame, outer: str, inner: str) -> str:
     return "n:m"
 
 
-def isolated_labels(obs: pd.DataFrame, batch_key: str, label_key: str, threshold: int | None = None) -> list:
+def isolated_labels(
+    adata: AnnData, batch_key: str = "batch", label_key: str = "cell_type", threshold: int | None = None
+) -> list:
     """Labels present in the fewest batches, as used by scIB's isolated-label metrics.
 
     Parameters
     ----------
+    adata
+        Annotated data matrix.
+    batch_key, label_key
+        Batch and cell-type columns in ``adata.obs``.
     threshold
         Maximum number of batches for a label to count as isolated (default: the minimum over
         labels; no label is isolated if every label occurs in every batch).
-    obs
-        Per-cell annotations.
-    batch_key, label_key
-        Batch and cell-type columns.
 
     Returns
     -------
@@ -301,17 +313,17 @@ def isolated_labels(obs: pd.DataFrame, batch_key: str, label_key: str, threshold
 
     Examples
     --------
+    >>> import anndata as ad
     >>> import pandas as pd
     >>> import metricscape as ms
     >>> obs = pd.DataFrame(
-    ...     {
-    ...         "batch": ["b1", "b1", "b2", "b2", "b3"],
-    ...         "cell_type": ["T", "B", "T", "NK", "T"],
-    ...     }
+    ...     {"batch": ["b1", "b1", "b2", "b2", "b3"], "cell_type": ["T", "B", "T", "NK", "T"]},
+    ...     index=[f"c{i}" for i in range(5)],
     ... )
-    >>> ms.pp.isolated_labels(obs, "batch", "cell_type")
+    >>> ms.pp.isolated_labels(ad.AnnData(obs=obs))
     ['B', 'NK']
     """
+    obs = _obs(adata)
     per_label = obs.groupby(label_key, observed=True)[batch_key].nunique()
     n_batches = obs[batch_key].nunique()
     threshold = per_label.min() if threshold is None else threshold
@@ -321,28 +333,25 @@ def isolated_labels(obs: pd.DataFrame, batch_key: str, label_key: str, threshold
 
 
 def dataset_features(
-    obs: pd.DataFrame,
+    adata: AnnData,
     batch_key: str = "batch",
     label_key: str = "cell_type",
     nesting_keys: Iterable[str] = (),
-    n_genes: int | None = None,
 ) -> dict[str, float | int | str]:
     """Describe a dataset by the properties that metrics are sensitive to.
 
     Parameters
     ----------
-    obs
-        Per-cell annotations.
+    adata
+        Annotated data matrix.
     batch_key, label_key
-        Batch and cell-type columns.
+        Batch and cell-type columns in ``adata.obs``.
     nesting_keys
-        Further columns (e.g. ``dataset``, ``donor_id``) tested for batches nested in them.
-    n_genes
-        Number of genes, if known.
+        Further ``adata.obs`` columns (e.g. ``dataset``, ``donor_id``) tested for batches nested in them.
 
     Returns
     -------
-    Mapping with dataset size, batch/cell-type counts, batch and cell-type imbalance (Gini and
+    Mapping with dataset size (cells and genes), batch/cell-type counts, batch and cell-type imbalance (Gini and
     CV), cells per cell type (a granularity proxy), cell-type overlap between batches, scIB
     isolated labels and, per nesting key, the :func:`~metricscape.pp.nesting` relation and ``nested_in_<key>``.
 
@@ -353,9 +362,10 @@ def dataset_features(
     >>> data = ms.sim.simulate_dataset(
     ...     n_cells=1000, n_batches=4, batch_imbalance=0.5, n_groups=2, cell_type_overlap=0.6
     ... )
-    >>> feats = ms.pp.dataset_features(data.obs, nesting_keys=["batch_group"])
+    >>> feats = ms.pp.dataset_features(data, nesting_keys=["batch_group"])
     >>> pd.Series(feats)
     n_cells                            1000
+    n_genes                              10
     n_batches                             4
     n_cell_types                          5
     batch_imbalance_gini              0.501
@@ -369,13 +379,15 @@ def dataset_features(
     nested_in_batch_group                 1
     dtype: object
     """
+    obs = _obs(adata)
     batch_counts = obs[batch_key].value_counts()
     label_counts = obs[label_key].value_counts()
     batches_per_label = obs.groupby(label_key, observed=True)[batch_key].nunique()
     labels_per_batch = obs.groupby(batch_key, observed=True)[label_key].nunique()
     n_batches, n_labels = len(batch_counts), len(label_counts)
     feats: dict[str, float | int | str] = {
-        "n_cells": len(obs),
+        "n_cells": adata.n_obs,
+        "n_genes": adata.n_vars,
         "n_batches": n_batches,
         "n_cell_types": n_labels,
         "batch_imbalance_gini": gini(batch_counts),
@@ -384,24 +396,22 @@ def dataset_features(
         "cells_per_cell_type": len(obs) / n_labels,
         "cell_type_overlap": float((labels_per_batch / n_labels).mean()),
         "n_batch_specific_cell_types": int((batches_per_label == 1).sum()),
-        "n_isolated_labels": len(isolated_labels(obs, batch_key, label_key)),
+        "n_isolated_labels": len(isolated_labels(adata, batch_key, label_key)),
     }
-    if n_genes is not None:
-        feats["n_genes"] = n_genes
     for key in nesting_keys:
-        rel = nesting(obs, key, batch_key)
+        rel = nesting(adata, key, batch_key)
         feats[f"nesting_{key}"] = rel
         feats[f"nested_in_{key}"] = int(rel == "1:n")
     return feats
 
 
-def dataset_feature_table(datasets: Mapping[str, pd.DataFrame], **kwargs) -> pd.DataFrame:
+def dataset_feature_table(datasets: Mapping[str, AnnData], **kwargs) -> pd.DataFrame:
     """:func:`~metricscape.pp.dataset_features` for several datasets.
 
     Parameters
     ----------
     datasets
-        Mapping dataset id -> ``obs``.
+        Mapping dataset id -> annotated data matrix.
     kwargs
         Passed to :func:`~metricscape.pp.dataset_features`.
 
@@ -412,14 +422,12 @@ def dataset_feature_table(datasets: Mapping[str, pd.DataFrame], **kwargs) -> pd.
     Examples
     --------
     >>> import metricscape as ms
-    >>> datasets = {
-    ...     f"imbalance_{x}": ms.sim.simulate_dataset(n_cells=500, batch_imbalance=x).obs for x in (0.0, 0.3, 0.6)
-    ... }
+    >>> datasets = {f"imbalance_{x}": ms.sim.simulate_dataset(n_cells=500, batch_imbalance=x) for x in (0.0, 0.3, 0.6)}
     >>> ms.pp.dataset_feature_table(datasets)[["dataset_id", "n_batches", "batch_imbalance_gini"]].round(2)
           dataset_id  n_batches  batch_imbalance_gini
     0  imbalance_0.0          4                   0.0
     1  imbalance_0.3          4                   0.3
     2  imbalance_0.6          4                   0.6
     """
-    rows = [{"dataset_id": k, **dataset_features(obs, **kwargs)} for k, obs in datasets.items()]
+    rows = [{"dataset_id": k, **dataset_features(adata, **kwargs)} for k, adata in datasets.items()]
     return pd.DataFrame(rows)
