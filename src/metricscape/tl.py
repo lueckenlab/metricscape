@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 import numpy as np
 import pandas as pd
 from scipy import stats
 
 
-def metric_response(
-    df: pd.DataFrame, covariate: str, min_points: int = 4, by: str = "method_id"
-) -> pd.DataFrame:
+def metric_response(df: pd.DataFrame, covariate: str, min_points: int = 4, by: str = "method_id") -> pd.DataFrame:
     """Fit a linear response of each metric to a covariate, per method.
 
     Answers: *does this metric systematically drift as the covariate (e.g. batch
@@ -46,7 +46,9 @@ def _wide(df: pd.DataFrame) -> pd.DataFrame:
     return df.pivot_table(index=["dataset_id", "method_id"], columns="metric_id", values="metric_value")
 
 
-def metric_correlation(df: pd.DataFrame, method: str = "spearman") -> pd.DataFrame:
+def metric_correlation(
+    df: pd.DataFrame, method: Literal["spearman", "pearson", "kendall"] = "spearman"
+) -> pd.DataFrame:
     """Correlate metrics across all (dataset, method) runs.
 
     Parameters
@@ -63,7 +65,7 @@ def metric_correlation(df: pd.DataFrame, method: str = "spearman") -> pd.DataFra
     return _wide(df).corr(method=method)
 
 
-def rank_agreement(df: pd.DataFrame, method: str = "spearman") -> pd.DataFrame:
+def rank_agreement(df: pd.DataFrame, method: Literal["spearman", "kendall"] = "spearman") -> pd.DataFrame:
     """Compare how metrics rank methods, averaged over datasets.
 
     Parameters
