@@ -40,6 +40,23 @@ def annotate_controls(df: pd.DataFrame, controls: dict[str, str] | None = None) 
         Long score table.
     controls
         Mapping method id -> control role; defaults to :data:`~metricscape.pp.DEFAULT_CONTROLS`.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> import metricscape as ms
+    >>> df = pd.DataFrame({"method_id": ["scvi", "embed_cell_types", "shuffle_integration", "no_integration"]})
+    >>> ms.pp.annotate_controls(df)
+                 method_id control_type       control_group
+    0                 scvi  non-control  non-control method
+    1     embed_cell_types     positive      control method
+    2  shuffle_integration     negative      control method
+    3       no_integration     baseline      control method
+
+    Custom roles replace the defaults entirely:
+
+    >>> ms.pp.annotate_controls(df, {"scvi": "positive"})["control_type"].tolist()
+    ['positive', 'non-control', 'non-control', 'non-control']
     """
     controls = DEFAULT_CONTROLS if controls is None else controls
     out = df.copy()
@@ -63,6 +80,16 @@ def annotate_metric_types(
         Mapping metric id -> type; defaults to :data:`~metricscape.pp.DEFAULT_METRIC_TYPES`.
     default
         Type for unmapped metrics.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> import metricscape as ms
+    >>> ms.pp.annotate_metric_types(pd.DataFrame({"metric_id": ["ari", "ilisi", "my_metric"]}))
+       metric_id metric_type
+    0        ari         bio
+    1      ilisi       batch
+    2  my_metric       other
     """
     metric_types = DEFAULT_METRIC_TYPES if metric_types is None else metric_types
     out = df.copy()
