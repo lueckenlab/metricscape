@@ -51,3 +51,27 @@ def test_plot_response(scores):
     fig = ms.MetricExplorer(scores).plot_response("ilisi", "imbalance", methods=["good"])
     assert isinstance(fig, plt.Figure)
     assert [ax.get_title().split("\n")[0] for ax in fig.axes if ax.get_visible()] == ["good"]
+
+
+def test_control_analyses(scores):
+    ex = ms.MetricExplorer(scores)
+    drift = ex.control_drift("imbalance")
+    assert set(drift["control_type"]) == {"positive", "negative"}
+    assert not drift["passes"].any()
+    assert not ex.control_ordering()["negative_beats_positive"].any()
+    scaled = ex.scaled()
+    ctrl = scaled.data[scaled.data["control_type"] != "non-control"]
+    assert ctrl["metric_value"].between(0, 1).all()
+    assert scaled.response("imbalance").set_index("metric_id").loc["ilisi", "slope"] < 0
+    assert isinstance(ex.plot_controls("imbalance", metrics=["ilisi"]), plt.Figure)
+
+
+def test_pooled_mixed_and_feature_correlation(scores):
+    ex = ms.MetricExplorer(scores)
+    assert ex.pooled_response("imbalance").set_index("metric_id").loc["ilisi", "slope"] == pytest.approx(-0.5, abs=0.1)
+    assert ex.pooled_response("imbalance", controls=True).set_index("metric_id").loc["ilisi", "slope"] == pytest.approx(
+        0, abs=0.05
+    )
+    assert ex.feature_correlation("imbalance").set_index("metric_id").loc["ilisi", "rho"] < -0.9
+    pytest.importorskip("statsmodels")
+    assert set(ex.mixed_response("imbalance", controls=True)["metric_id"]) == {"ari", "ilisi"}

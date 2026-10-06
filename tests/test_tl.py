@@ -70,3 +70,123 @@ def test_control_separation():
     assert auc["tied"] == 0.5
     assert auc["bad"] == 0
     assert np.isnan(auc["no_neg"])
+
+
+def test_fdr_bh():
+    np.testing.assert_allclose(ms.tl.fdr_bh([0.01, 0.04, 0.03]), [0.03, 0.04, 0.04])
+    out = ms.tl.fdr_bh([np.nan, 0.02])
+    assert np.isnan(out[0]) and out[1] == pytest.approx(0.02)
+    assert np.isnan(ms.tl.fdr_bh([np.nan])).all()
+
+
+def test_metric_response_diagnostics_flag_single_point_trend():
+    rng = np.random.default_rng(0)
+    y = rng.normal(0.5, 0.01, 6)
+    y[-1] = 0.95
+    df = pd.DataFrame(
+        {
+            "dataset_id": [f"d{i}" for i in range(6)],
+            "method_id": "m",
+            "metric_id": "kbet",
+            "x": [0.1, 0.2, 0.25, 0.3, 0.35, 0.9],
+            "metric_value": y,
+        }
+    )
+    r = ms.tl.metric_response(df, "x", diagnostics=True)
+    assert list(r.columns) == [
+        "metric_id",
+        "method_id",
+        "n",
+        "slope",
+        "pvalue",
+        "r2",
+        "fdr",
+        "passes",
+        "max_cooks",
+        "most_influential",
+    ]
+    r = r.iloc[0]
+    assert r["most_influential"] == "d5"
+    assert r["max_cooks"] > 1
+    assert r["passes"]  # passes p/R² criteria although driven by one dataset
+    assert not ms.tl.metric_response(df, "x", diagnostics=True, r2=0.99)["passes"].any()
+
+
+def _offset_methods(slope=-0.4):
+    rng = np.random.default_rng(1)
+    rows = [
+        {
+            "dataset_id": f"d{x:.2f}",
+            "method_id": m,
+            "metric_id": "ilisi",
+            "x": x,
+            "metric_value": offset + slope * x + rng.normal(0, 0.01),
+        }
+        for m, offset in [("a", 0.0), ("b", 0.3), ("c", 0.6)]
+        for x in np.linspace(0, 1, 8)
+    ]
+    return pd.DataFrame(rows)
+
+
+def test_pooled_response():
+    pooled = ms.tl.pooled_response(_offset_methods(), "x").iloc[0]
+    assert pooled["n"] == 24 and pooled["n_groups"] == 3
+    assert pooled["slope"] == pytest.approx(-0.4, abs=0.03)
+    assert pooled["practical_effect"] == pytest.approx(-0.4, abs=0.03)
+    assert pooled["r2_within"] > 0.9 and pooled["pvalue"] < 1e-6
+    assert ms.tl.pooled_response(_offset_methods().iloc[:2], "x").empty
+
+
+def test_mixed_response():
+    pytest.importorskip("statsmodels")
+    mixed = ms.tl.mixed_response(_offset_methods(), "x").iloc[0]
+    assert mixed["slope"] == pytest.approx(-0.4, abs=0.03)
+    assert mixed["model"] in {"random_slope", "random_intercept"}
+    intercept_only = ms.tl.mixed_response(_offset_methods(), "x", random_slope=False).iloc[0]
+    assert intercept_only["model"] == "random_intercept" and intercept_only["slope_var"] == 0
+    assert ms.tl.mixed_response(_offset_methods().assign(method_id="a"), "x").empty
+
+
+def test_metric_feature_correlation():
+    df = _offset_methods().assign(y=lambda d: -d["x"])
+    r = ms.tl.metric_feature_correlation(df, ["x", "y"])
+    assert len(r) == 6
+    assert (r.loc[r["feature"] == "x", "rho"] < -0.9).all()
+    pooled = ms.tl.metric_feature_correlation(df, "x", by=None, method="pearson")
+    assert list(pooled.columns) == ["metric_id", "feature", "n", "rho", "pvalue", "fdr"]
+    assert ms.tl.metric_feature_correlation(df, "x", min_points=100).empty
+
+
+def test_control_drift_and_ordering():
+    df = ms.pp.annotate_controls(
+        pd.DataFrame(
+            {
+                "dataset_id": [f"d{i}" for i in range(5)] * 3,
+                "method_id": ["shuffle_integration"] * 5 + ["embed_cell_types"] * 5 + ["scvi"] * 5,
+                "metric_id": "ilisi",
+                "x": list(range(5)) * 3,
+                "metric_value": [0.9, 0.7, 0.5, 0.3, 0.1] + [0.4] * 5 + [0.6] * 5,
+            }
+        )
+    )
+    drift = ms.tl.control_drift(df, "x").set_index("method_id")
+    assert drift.loc["shuffle_integration", "control_type"] == "negative"
+    assert drift.loc["shuffle_integration", "passes"]
+    assert "scvi" not in drift.index
+    order = ms.tl.control_ordering(df)
+    assert order.loc["ilisi", "negative_beats_positive"]
+    assert np.isnan(order.loc["ilisi", "baseline"])
+
+
+def test_feature_tools():
+    feats = pd.DataFrame({"dataset_id": list("abcd"), "size": [1, 2, 3, 4], "gini": [0.1, 0.5, 0.2, 0.9]})
+    corr = ms.tl.feature_correlation(feats)
+    assert list(corr.columns) == ["size", "gini"] and corr.loc["size", "gini"] == pytest.approx(0.8)
+    spread = ms.tl.covariate_spread(feats.assign(neg=[-1, 0, 1, 2]))
+    assert spread.loc["size", "n_unique"] == 4 and spread.loc["size", "max"] == 4
+    assert np.isnan(spread.loc["neg", "gini"])
+
+
+def test_coverage(long_table):
+    cov = ms.tl.coverage(long_table.iloc[:-1])
+    assert cov.loc["ari", "m3"] == 2 and cov.loc["ilisi", "m3"] == 1

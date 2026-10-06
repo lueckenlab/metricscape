@@ -56,3 +56,15 @@ def test_read_scores_yaml_empty(tmp_path):
     df = ms.io.read_scores_yaml(p)
     assert df.empty
     assert list(df.columns) == list(ms.io.SCORE_COLUMNS)
+
+
+def test_read_runs(tmp_path):
+    for run, metrics in [("r1", "[ari, ilisi]"), ("r2", "[ari]")]:
+        (tmp_path / run).mkdir()
+        (tmp_path / run / "score_uns.yaml").write_text(
+            f"- {{dataset_id: x/d1, method_id: m, metric_ids: {metrics}, metric_values: [1.0, 0.5]}}\n"
+        )
+    df = ms.io.read_runs([tmp_path / "r1", tmp_path / "r2" / "score_uns.yaml"])
+    assert df["run_id"].tolist() == ["r1", "r1", "r2"]
+    cov = ms.tl.coverage(df, columns="run_id")
+    assert cov.loc["ilisi", "r2"] == 0 and cov.loc["ari", "r2"] == 1

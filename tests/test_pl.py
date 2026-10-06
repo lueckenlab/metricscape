@@ -38,3 +38,20 @@ def test_heatmap(long_table):
     assert [t.get_text() for t in ax.get_xticklabels()] == ["ari", "ilisi"]
     assert [t.get_text() for t in ax.get_yticklabels()] == ["ari", "ilisi"]
     assert ax.images[0].get_clim() == (-1, 1)
+
+
+def test_control_scatter(scores):
+    df = ms.pp.annotate_controls(scores)
+    fig = ms.pl.control_scatter(df, "imbalance", metrics=["ari", "ilisi", "ari"], ncols=2)
+    axes = _visible(fig)
+    assert [ax.get_title() for ax in axes] == ["ari", "ilisi", "ari"]
+    assert len(axes[0].lines) == 3  # one regression line per role present
+    assert len(fig.legends) == 1
+    assert len(ms.pl.control_scatter(df, "imbalance").axes) == 2  # columns capped at the number of metrics
+
+
+def test_feature_pairs():
+    feats = pd.DataFrame({"dataset_id": list("abc"), "size": [1, 2, 3], "gini": [0.3, 0.2, 0.1]})
+    fig = ms.pl.feature_pairs(feats)
+    assert len(fig.axes) == 4
+    assert fig.axes[1].texts[0].get_text() == "-1.00"

@@ -23,14 +23,17 @@ classifiers = [
   "Typing :: Typed",
 ]
 dependencies = [
+  "anndata",
   "matplotlib",
   "numpy",
   "pandas",
   "pyyaml",
+  "scanpy",
   "scipy",
   # for debug logging (referenced from the issue template)
   "session-info2",
 ]
+optional-dependencies.stats = [ "statsmodels" ]
 # https://docs.pypi.org/project_metadata/#project-urls
 urls.Documentation = "https://metricscape.readthedocs.io/"
 urls.Homepage = "https://github.com/lueckenlab/metricscape"
@@ -44,6 +47,7 @@ test = [
   "coverage>=7.10",
   "pytest",
   "pytest-cov",     # For VS Code’s coverage functionality
+  "statsmodels",
 ]
 doc = [
   "ipykernel",
@@ -137,6 +141,7 @@ lint.pydocstyle.convention = "numpy"
 
 [tool.mypy]
 files = [ "src", "tests" ]
+overrides = [ { module = [ "scanpy", "scanpy.*" ], ignore_missing_imports = true } ]
 
 [tool.pytest]
 addopts = [
