@@ -20,8 +20,8 @@ class MetricExplorer:
         (e.g. batch imbalance). Merged into the scores. Not needed if ``scores``
         already carries the covariates (simulated spaces).
     controls, metric_types
-        Optional overrides of :data:`metricscape.pp.DEFAULT_CONTROLS` and
-        :data:`metricscape.pp.DEFAULT_METRIC_TYPES`.
+        Optional overrides of :data:`~metricscape.pp.DEFAULT_CONTROLS` and
+        :data:`~metricscape.pp.DEFAULT_METRIC_TYPES`.
 
     Examples
     --------

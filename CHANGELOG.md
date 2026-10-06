@@ -1,4 +1,21 @@
 # Changelog
 
-## 0.1.0
-- Initial release: score I/O, search-space simulation, response/correlation/ranking tools, plotting.
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog][],
+and this project adheres to [Semantic Versioning][].
+
+[keep a changelog]: https://keepachangelog.com/
+[semantic versioning]: https://semver.org/
+
+## [Unreleased]
+
+### Changed
+
+- Migrated project setup to [cookiecutter-scverse](https://github.com/scverse/cookiecutter-scverse)
+
+## [0.1.0]
+
+### Added
+
+- Score I/O, search-space simulation, response/correlation/ranking tools and plotting

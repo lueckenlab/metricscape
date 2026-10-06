@@ -1,8 +1,13 @@
-# metricscape
+```{include} ../README.md
 
-```{toctree}
-:maxdepth: 2
-api
 ```
 
-See the README for an overview.
+```{toctree}
+:hidden: true
+:maxdepth: 1
+
+api.md
+changelog.md
+contributing.md
+references.md
+```

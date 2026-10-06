@@ -1,7 +1,22 @@
+# Temp files
+.DS_Store
+*~
+buck-out/
+
+# Compiled files
+.venv/
+uv.lock
 __pycache__/
-*.egg-info/
-dist/
-build/
-docs/_build/
-.pytest_cache/
-.ruff_cache/
+.*cache/
+
+# Distribution / packaging
+/dist/
+
+# Tests and coverage
+/data/
+/node_modules/
+/.coverage*
+
+# docs
+/docs/generated/
+/docs/_build/

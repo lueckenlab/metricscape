@@ -47,7 +47,7 @@ def response_grid(df: pd.DataFrame, metric: str, covariate: str, methods: list[s
             ax.plot(xs, res.intercept + res.slope * xs, linewidth=2)
             title += f"\n$R^2$={res.rvalue**2:.2f}, p={res.pvalue:.2g}"
         ax.set(xlabel=covariate, ylabel=metric, title=title)
-    for ax in axes[len(methods):]:
+    for ax in axes[len(methods) :]:
         ax.set_visible(False)
     fig.tight_layout()
     return fig

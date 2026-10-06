@@ -39,12 +39,14 @@ def annotate_controls(df: pd.DataFrame, controls: dict[str, str] | None = None) 
     df
         Long score table.
     controls
-        Mapping method id -> control role; defaults to :data:`DEFAULT_CONTROLS`.
+        Mapping method id -> control role; defaults to :data:`~metricscape.pp.DEFAULT_CONTROLS`.
     """
     controls = DEFAULT_CONTROLS if controls is None else controls
     out = df.copy()
     out["control_type"] = out["method_id"].map(controls).fillna("non-control")
-    out["control_group"] = out["control_type"].map(lambda x: "non-control method" if x == "non-control" else "control method")
+    out["control_group"] = out["control_type"].map(
+        lambda x: "non-control method" if x == "non-control" else "control method"
+    )
     return out
 
 
@@ -58,7 +60,7 @@ def annotate_metric_types(
     df
         Long score table.
     metric_types
-        Mapping metric id -> type; defaults to :data:`DEFAULT_METRIC_TYPES`.
+        Mapping metric id -> type; defaults to :data:`~metricscape.pp.DEFAULT_METRIC_TYPES`.
     default
         Type for unmapped metrics.
     """

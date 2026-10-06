@@ -9,13 +9,11 @@ supplied response function.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
 
 
-@dataclass
 class SearchSpace:
     """Named covariate ranges defining a simulated search space.
 
@@ -25,7 +23,11 @@ class SearchSpace:
         Mapping covariate name -> ``(low, high)`` bounds.
     """
 
-    ranges: Mapping[str, tuple[float, float]]
+    def __init__(self, ranges: Mapping[str, tuple[float, float]]):
+        self.ranges = dict(ranges)
+
+    def __repr__(self) -> str:
+        return f"SearchSpace(ranges={self.ranges!r})"
 
     def grid(self, n: int = 10) -> pd.DataFrame:
         """Return a regular grid with ``n`` values per covariate (``n ** d`` points)."""
@@ -62,7 +64,7 @@ def simulate_scores(
 
     Returns
     -------
-    Long score table (see :data:`metricscape.io.SCORE_COLUMNS`) merged with the covariates.
+    Long score table (see :data:`~metricscape.io.SCORE_COLUMNS`) merged with the covariates.
     """
     rng = np.random.default_rng(seed)
     base = space.reset_index(drop=True).copy()

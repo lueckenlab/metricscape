@@ -33,7 +33,7 @@ def read_scores_yaml(
 
     Returns
     -------
-    Table with columns :data:`SCORE_COLUMNS`; missing values and the last path
+    Table with columns :data:`~metricscape.io.SCORE_COLUMNS`; missing values and the last path
     component of ``dataset_id`` are cleaned.
     """
     with open(path) as f:
@@ -62,7 +62,7 @@ def read_scores(df: pd.DataFrame, drop_metrics: Iterable[str] = ()) -> pd.DataFr
     Parameters
     ----------
     df
-        Table with at least the columns :data:`SCORE_COLUMNS`.
+        Table with at least the columns :data:`~metricscape.io.SCORE_COLUMNS`.
     drop_metrics
         Metric ids to remove.
 

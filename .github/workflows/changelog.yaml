@@ -1,0 +1,45 @@
+name: Changelog
+
+# Adds every merged PR to the [Unreleased] section of CHANGELOG.md.
+# Section is chosen by PR label (see .github/scripts/update_changelog.py);
+# label a PR `skip-changelog` to leave it out.
+on:
+  push:
+    branches: [main]
+
+# serialise runs so concurrent merges don't race on CHANGELOG.md
+concurrency:
+  group: changelog
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the changelog commit
+      pull-requests: read # look up the merged PR
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - name: Update CHANGELOG.md
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/scripts/update_changelog.py
+      - name: Commit and push
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git diff --quiet CHANGELOG.md && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update changelog [skip ci]" -- CHANGELOG.md
+          remote="https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          # main may have moved since checkout; rebase and retry
+          for _ in 1 2 3; do
+            git pull --rebase "$remote" main && git push "$remote" HEAD:main && exit 0
+            sleep 5
+          done
+          exit 1
