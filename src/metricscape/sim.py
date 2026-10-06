@@ -21,6 +21,28 @@ class SearchSpace:
     ----------
     ranges
         Mapping covariate name -> ``(low, high)`` bounds.
+
+    Examples
+    --------
+    >>> import metricscape as ms
+    >>> space = ms.sim.SearchSpace({"imbalance": (0, 1), "n_batches": (2, 10)})
+    >>> space.grid(3)
+       imbalance  n_batches
+    0        0.0        2.0
+    1        0.0        6.0
+    2        0.0       10.0
+    3        0.5        2.0
+    4        0.5        6.0
+    5        0.5       10.0
+    6        1.0        2.0
+    7        1.0        6.0
+    8        1.0       10.0
+    >>> space.sample(4).round(3)
+       imbalance  n_batches
+    0      0.637      8.506
+    1      0.270      9.302
+    2      0.041      6.853
+    3      0.017      7.836
     """
 
     def __init__(self, ranges: Mapping[str, tuple[float, float]]):
@@ -65,6 +87,26 @@ def simulate_scores(
     Returns
     -------
     Long score table (see :data:`~metricscape.io.SCORE_COLUMNS`) merged with the covariates.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> import metricscape as ms
+    >>> space = ms.sim.SearchSpace({"imbalance": (0, 1)}).grid(3)
+    >>> ms.sim.simulate_scores(
+    ...     space,
+    ...     {
+    ...         ("scvi", "ilisi"): lambda s: 0.8 - 0.5 * s["imbalance"],  # drifts with imbalance
+    ...         ("scvi", "ari"): lambda s: np.full(len(s), 0.7),  # constant
+    ...     },
+    ... )
+      dataset_id  imbalance method_id metric_id  metric_value
+    0      sim_0        0.0      scvi     ilisi          0.80
+    1      sim_1        0.5      scvi     ilisi          0.55
+    2      sim_2        1.0      scvi     ilisi          0.30
+    3      sim_0        0.0      scvi       ari          0.70
+    4      sim_1        0.5      scvi       ari          0.70
+    5      sim_2        1.0      scvi       ari          0.70
     """
     rng = np.random.default_rng(seed)
     base = space.reset_index(drop=True).copy()

@@ -35,9 +35,37 @@ def read_scores_yaml(
     -------
     Table with columns :data:`~metricscape.io.SCORE_COLUMNS`; missing values and the last path
     component of ``dataset_id`` are cleaned.
+
+    Examples
+    --------
+    >>> import pathlib, tempfile
+    >>> import metricscape as ms
+    >>> path = pathlib.Path(tempfile.mkdtemp()) / "score_uns.yaml"
+    >>> _ = path.write_text('''
+    ... - dataset_id: openproblems/pancreas
+    ...   method_id: scVI
+    ...   metric_ids: [ari, ilisi]
+    ...   metric_values: [0.81, 0.42]
+    ... - dataset_id: openproblems/pancreas
+    ...   method_id: PCA
+    ...   metric_ids: [ari, ilisi]
+    ...   metric_values: [0.65, null]
+    ... ''')
+    >>> ms.io.read_scores_yaml(path)
+      dataset_id method_id metric_id  metric_value
+    0   pancreas      scvi       ari          0.81
+    1   pancreas      scvi     ilisi          0.42
+    2   pancreas       pca       ari          0.65
+
+    Keep only some methods:
+
+    >>> ms.io.read_scores_yaml(path, keep_methods=["scVI"])
+      dataset_id method_id metric_id  metric_value
+    0   pancreas      scvi       ari          0.81
+    1   pancreas      scvi     ilisi          0.42
     """
     with open(path) as f:
-        data = yaml.safe_load(f)
+        data = yaml.safe_load(f) or []
     keep = None if keep_methods is None else {m.lower() for m in keep_methods}
     rows = []
     for entry in data:
@@ -69,6 +97,22 @@ def read_scores(df: pd.DataFrame, drop_metrics: Iterable[str] = ()) -> pd.DataFr
     Returns
     -------
     A cleaned copy: NaN scores and ``drop_metrics`` removed, dataset ids reduced to their basename.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> import metricscape as ms
+    >>> df = pd.DataFrame(
+    ...     {
+    ...         "dataset_id": ["openproblems/pancreas", "openproblems/lung", "openproblems/lung"],
+    ...         "method_id": ["scvi", "scvi", "pca"],
+    ...         "metric_id": ["ari", "kbet", "ari"],
+    ...         "metric_value": [0.81, 0.3, None],
+    ...     }
+    ... )
+    >>> ms.io.read_scores(df, drop_metrics=["kbet"])
+      dataset_id method_id metric_id  metric_value
+    0   pancreas      scvi       ari          0.81
     """
     missing = set(SCORE_COLUMNS) - set(df.columns)
     if missing:

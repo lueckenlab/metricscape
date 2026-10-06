@@ -31,6 +31,28 @@ def response_grid(df: pd.DataFrame, metric: str, covariate: str, methods: list[s
     Returns
     -------
     The matplotlib figure.
+
+    Examples
+    --------
+    .. plot::
+
+        import numpy as np
+        import metricscape as ms
+
+        space = ms.sim.SearchSpace({"imbalance": (0, 1)}).sample(20)
+        scores = ms.sim.simulate_scores(
+            space,
+            {
+                ("scvi", "ilisi"): lambda s: 0.8 - 0.5 * s["imbalance"],
+                ("scvi", "ari"): lambda s: np.full(len(s), 0.7),
+                ("embed_cell_types", "ilisi"): lambda s: np.full(len(s), 0.4),
+                ("embed_cell_types", "ari"): lambda s: np.full(len(s), 0.9),
+                ("shuffle_integration", "ilisi"): lambda s: np.full(len(s), 0.6),
+                ("shuffle_integration", "ari"): lambda s: np.full(len(s), 0.1),
+            },
+            noise=0.02,
+        )
+        ms.pl.response_grid(scores, "ilisi", "imbalance")
     """
     d = df[df["metric_id"] == metric]
     methods = sorted(d["method_id"].unique()) if methods is None else methods
@@ -56,9 +78,36 @@ def response_grid(df: pd.DataFrame, metric: str, covariate: str, methods: list[s
 def heatmap(matrix: pd.DataFrame, title: str = "", cmap: str = "coolwarm", vmin=-1, vmax=1):
     """Plot a square matrix (e.g. from :func:`metricscape.tl.metric_correlation`).
 
+    Parameters
+    ----------
+    matrix
+        Square table; its index and columns label the rows and columns.
+    title
+        Axes title.
+    cmap, vmin, vmax
+        Colour map and its limits.
+
     Returns
     -------
     The matplotlib axes.
+
+    Examples
+    --------
+    .. plot::
+
+        import pandas as pd
+        import metricscape as ms
+
+        scores = pd.DataFrame(
+            {
+                "dataset_id": ["d1"] * 9 + ["d2"] * 9,
+                "method_id": (["scvi"] * 3 + ["harmony"] * 3 + ["pca"] * 3) * 2,
+                "metric_id": ["ari", "nmi", "ilisi"] * 6,
+                "metric_value": [0.9, 0.85, 0.3, 0.7, 0.72, 0.5, 0.4, 0.45, 0.8,
+                                 0.8, 0.8, 0.2, 0.75, 0.7, 0.4, 0.3, 0.35, 0.9],
+            }
+        )
+        ms.pl.heatmap(ms.tl.metric_correlation(scores), title="Spearman correlation")
     """
     fig, ax = plt.subplots(figsize=(0.6 * len(matrix) + 2, 0.6 * len(matrix) + 1))
     im = ax.imshow(matrix.to_numpy(), cmap=cmap, vmin=vmin, vmax=vmax)
