@@ -107,6 +107,8 @@ NumPy ports of the [OpenProblems batch-integration](https://github.com/openprobl
     sim.overcorrect
     sim.drift_islands
     sim.control_methods
+    sim.simulate_space
+    sim.evaluate_datasets
     sim.evaluate_space
 ```
 

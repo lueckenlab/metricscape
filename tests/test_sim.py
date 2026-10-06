@@ -56,8 +56,8 @@ def test_simulate_scores_is_valid_score_table():
 
 def knn_mixing(adata, use_rep, k=15):
     """Toy batch-mixing metric on a scanpy kNN graph: fraction of neighbours from another batch."""
-    sc.pp.neighbors(adata, use_rep=use_rep, n_neighbors=k, key_added=use_rep)
-    knn = adata.obsp[f"{use_rep}_distances"].copy()
+    sc.pp.neighbors(adata, use_rep=use_rep, n_neighbors=k, key_added=f"{use_rep}_knn")
+    knn = adata.obsp[f"{use_rep}_knn_distances"].copy()
     knn.data[:] = 1  # neighbours at distance 0 are stored explicitly
     onehot = pd.get_dummies(adata.obs["batch"]).to_numpy(float)
     same = np.asarray((knn @ onehot * onehot).sum(1)) / np.asarray(knn.sum(1)).ravel()
@@ -148,3 +148,41 @@ def test_evaluate_space_feeds_explorer():
     unint = scores[scores["method_id"] == "unintegrated"].sort_values("batch_effect")["metric_value"].to_numpy()
     oracle = scores[scores["method_id"] == "oracle"].sort_values("batch_effect")["metric_value"].to_numpy()
     assert unint[-1] < oracle[-1]
+
+
+def test_simulate_space_records_covariates():
+    space = ms.sim.SearchSpace({"batch_imbalance": (0, 0.5)}).grid(2).assign(n_cells=100)
+    datasets = ms.sim.simulate_space(space, seed=None)
+    assert list(datasets) == ["sim_0", "sim_1"]
+    assert datasets["sim_1"].uns["search_space"] == {"batch_imbalance": 0.5, "n_cells": 100}
+    assert datasets["sim_1"].uns["sim_params"]["batch_imbalance"] == 0.5
+
+
+def test_perturbation_records_accumulate():
+    adata = ms.sim.simulate_dataset(n_cells=400, n_cell_types=4, n_subtypes=2)
+    sub = ms.sim.subsample_batches(adata, 0.3)
+    sub = ms.sim.restrict_cell_types(sub, 0.5)
+    ms.sim.pseudo_batches(sub, 2)
+    ms.sim.coarsen_labels(sub, {}, label_key="cell_type_fine")
+    assert sub.uns["perturbation"] == {
+        "batch_imbalance": 0.3,
+        "cell_type_overlap": 0.5,
+        "n_pseudo_batches": 2,
+        "pseudo_batch_imbalance": 0.0,
+        "n_coarse_labels": sub.obs["cell_type_fine"].nunique(),
+    }
+    assert "perturbation" not in adata.uns  # original untouched
+
+
+@pytest.mark.filterwarnings("ignore::scipy.sparse.SparseEfficiencyWarning")
+def test_evaluate_datasets_on_perturbed_anndata():
+    adata = ms.sim.simulate_dataset(n_cells=300, n_dims=5)
+    datasets = {f"imb_{x}": ms.sim.subsample_batches(adata, x) for x in (0.0, 0.5)}
+    del datasets["imb_0.5"].obsm["batch_shift"]  # e.g. real data: no oracle
+    scores = ms.sim.evaluate_datasets(datasets, {"mixing": knn_mixing}, features=True)
+    assert set(scores.loc[scores["dataset_id"] == "imb_0.0", "method_id"]) >= {"oracle", "unintegrated"}
+    assert "oracle" not in set(scores.loc[scores["dataset_id"] == "imb_0.5", "method_id"])
+    assert {"batch_imbalance", "batch_imbalance_gini", "n_cells"} <= set(scores.columns)
+    assert "X_no_integration" in datasets["imb_0.5"].obsm
+    r = ms.MetricExplorer(scores).response("batch_imbalance", controls=True, min_points=2)
+    assert not r.empty

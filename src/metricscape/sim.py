@@ -20,6 +20,7 @@ property while holding the rest of the dataset fixed.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -516,6 +517,153 @@ def control_methods(
     return {name: make(name) for name in _controls.CONTROL_TYPES}
 
 
+def simulate_space(
+    space: pd.DataFrame, simulate: Callable[..., AnnData] = simulate_dataset, seed: int | None = 0
+) -> dict[str, AnnData]:
+    """Simulate one dataset per search-space point.
+
+    Parameters
+    ----------
+    space
+        Search-space points; each column is passed to ``simulate`` as a keyword argument.
+    simulate
+        Dataset simulator taking the covariates and ``seed`` and returning an AnnData.
+    seed
+        Base seed; point ``i`` uses ``seed + i``.
+
+    Returns
+    -------
+    Mapping ``"sim_<i>"`` -> simulated dataset. The point's covariates are stored in
+    ``adata.uns["search_space"]``, from where :func:`~metricscape.sim.evaluate_datasets` reads them.
+
+    Examples
+    --------
+    >>> import metricscape as ms
+    >>> space = ms.sim.SearchSpace({"batch_imbalance": (0, 0.6)}).grid(3).assign(n_cells=500)
+    >>> datasets = ms.sim.simulate_space(space)
+    >>> {k: adata.shape for k, adata in datasets.items()}
+    {'sim_0': (500, 10), 'sim_1': (500, 10), 'sim_2': (500, 10)}
+    >>> datasets["sim_2"].uns["search_space"]
+    {'batch_imbalance': 0.6, 'n_cells': 500.0}
+    """
+    out = {}
+    for i, (_, row) in enumerate(space.reset_index(drop=True).iterrows()):
+        point = {str(k): v for k, v in row.items()}
+        adata = simulate(**point, seed=None if seed is None else seed + i)
+        adata.uns["search_space"] = point
+        out[f"sim_{i}"] = adata
+    return out
+
+
+def _covariates(adata: AnnData) -> dict[str, Any]:
+    """Covariates recorded by the simulation and perturbation functions."""
+    return {**adata.uns.get("search_space", {}), **adata.uns.get("perturbation", {})}
+
+
+def evaluate_datasets(
+    datasets: Mapping[str, AnnData],
+    metrics: Mapping[str, Callable[[AnnData, str], float]],
+    methods: Mapping[str, Callable[[AnnData], np.ndarray]] | None = None,
+    features: bool = False,
+    batch_key: str = "batch",
+    label_key: str = "cell_type",
+) -> pd.DataFrame:
+    """Integrate datasets with each method and compute metrics.
+
+    Works on any AnnData: simulated (:func:`~metricscape.sim.simulate_space`) or real and
+    perturbed (e.g. :func:`~metricscape.sim.subsample_batches`). Each method's embedding is stored
+    in ``adata.obsm["X_<method>"]`` (in place), and every metric is called as
+    ``metric(adata, use_rep)`` with that key, following the ``use_rep`` convention of
+    :func:`scanpy.pp.neighbors`.
+
+    Parameters
+    ----------
+    datasets
+        Mapping dataset id -> annotated data matrix.
+    metrics
+        Mapping metric id -> ``f(adata, use_rep) -> float`` (e.g. wrappers of ``scib-metrics``).
+    methods
+        Mapping method id -> ``f(adata) -> embedding``. Defaults to the unintegrated data,
+        :func:`~metricscape.sim.control_methods` and, for simulated datasets with a known batch
+        effect, the oracle (:func:`~metricscape.sim.integrate`).
+    features
+        Also add :func:`~metricscape.pp.dataset_features` as covariates.
+    batch_key, label_key
+        Batch and cell-type columns in ``adata.obs`` used by the default controls and ``features``.
+
+    Returns
+    -------
+    Long score table (see :data:`~metricscape.io.SCORE_COLUMNS`) with the covariates recorded in
+    ``adata.uns["search_space"]`` and ``adata.uns["perturbation"]`` (and, optionally, dataset features).
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> import pandas as pd
+    >>> import scanpy as sc
+    >>> import metricscape as ms
+
+    A toy batch-mixing metric on a :func:`scanpy.pp.neighbors` graph: the fraction of neighbours from another batch.
+
+    >>> def batch_mixing(adata, use_rep):
+    ...     sc.pp.neighbors(adata, use_rep=use_rep, n_neighbors=10, key_added=f"{use_rep}_knn")
+    ...     knn = adata.obsp[f"{use_rep}_knn_distances"].copy()
+    ...     knn.data[:] = 1  # neighbours at distance 0 are stored explicitly
+    ...     onehot = pd.get_dummies(adata.obs["batch"]).to_numpy(float)
+    ...     same = np.asarray((knn @ onehot * onehot).sum(1)) / np.asarray(knn.sum(1)).ravel()
+    ...     return float(1 - same.mean())
+
+    Perturb one dataset to three levels of batch imbalance and score the perturbed AnnData objects:
+
+    >>> adata = ms.sim.simulate_dataset(n_cells=1000, batch_effect=3)
+    >>> datasets = {f"imbalance_{x}": ms.sim.subsample_batches(adata, imbalance=x) for x in (0.0, 0.3, 0.6)}
+    >>> scores = ms.sim.evaluate_datasets(
+    ...     datasets,
+    ...     metrics={"mixing": batch_mixing},
+    ...     methods={"oracle": ms.sim.integrate, "unintegrated": lambda a: a.X},
+    ... )
+    >>> scores.round(2)[["dataset_id", "batch_imbalance", "method_id", "metric_value"]]
+          dataset_id  batch_imbalance     method_id  metric_value
+    0  imbalance_0.0              0.0        oracle          0.75
+    1  imbalance_0.0              0.0  unintegrated          0.00
+    2  imbalance_0.3              0.3        oracle          0.67
+    3  imbalance_0.3              0.3  unintegrated          0.00
+    4  imbalance_0.6              0.6        oracle          0.37
+    5  imbalance_0.6              0.6  unintegrated          0.08
+
+    Embeddings stay in the AnnData objects:
+
+    >>> list(datasets["imbalance_0.3"].obsm)
+    ['X_true', 'batch_shift', 'X_oracle', 'X_unintegrated']
+    """
+    from .pp import dataset_features
+
+    rows = []
+    for dataset_id, adata in datasets.items():
+        covariates = _covariates(adata)
+        if features:
+            covariates |= dataset_features(adata, batch_key, label_key)
+        todo = methods
+        if todo is None:
+            todo = {"unintegrated": lambda a: np.asarray(a.X), **control_methods(batch_key, label_key)}
+            if "batch_shift" in adata.obsm:
+                todo = {"oracle": integrate, **todo}
+        for method, fn in todo.items():
+            key = f"X_{method}"
+            adata.obsm[key] = fn(adata)
+            for metric, mfn in metrics.items():
+                rows.append(
+                    {
+                        "dataset_id": dataset_id,
+                        "method_id": method,
+                        "metric_id": metric,
+                        **covariates,
+                        "metric_value": float(mfn(adata, key)),
+                    }
+                )
+    return pd.DataFrame(rows)
+
+
 def evaluate_space(
     space: pd.DataFrame,
     metrics: Mapping[str, Callable[[AnnData, str], float]],
@@ -525,9 +673,9 @@ def evaluate_space(
 ) -> pd.DataFrame:
     """Simulate a dataset per search-space point, integrate it and compute metrics.
 
-    Each method's embedding is stored in ``adata.obsm["X_<method>"]`` and every metric is called
-    as ``metric(adata, use_rep)`` with that key, following the ``use_rep`` convention of
-    :func:`scanpy.pp.neighbors`.
+    Shortcut for :func:`~metricscape.sim.simulate_space` followed by
+    :func:`~metricscape.sim.evaluate_datasets`; use those two to keep the simulated AnnData objects
+    (with all method embeddings in ``obsm``).
 
     Parameters
     ----------
@@ -536,9 +684,8 @@ def evaluate_space(
     metrics
         Mapping metric id -> ``f(adata, use_rep) -> float`` (e.g. wrappers of ``scib-metrics``).
     methods
-        Mapping method id -> ``f(adata) -> embedding``. Defaults to the oracle
-        (:func:`~metricscape.sim.integrate`), the unintegrated data and
-        :func:`~metricscape.sim.control_methods`.
+        Mapping method id -> ``f(adata) -> embedding`` (default: see
+        :func:`~metricscape.sim.evaluate_datasets`).
     simulate
         Dataset simulator taking the covariates and ``seed`` and returning an AnnData.
     seed
@@ -558,8 +705,8 @@ def evaluate_space(
     A toy batch-mixing metric on a :func:`scanpy.pp.neighbors` graph: the fraction of neighbours from another batch.
 
     >>> def batch_mixing(adata, use_rep):
-    ...     sc.pp.neighbors(adata, use_rep=use_rep, n_neighbors=10, key_added=use_rep)
-    ...     knn = adata.obsp[f"{use_rep}_distances"].copy()
+    ...     sc.pp.neighbors(adata, use_rep=use_rep, n_neighbors=10, key_added=f"{use_rep}_knn")
+    ...     knn = adata.obsp[f"{use_rep}_knn_distances"].copy()
     ...     knn.data[:] = 1  # neighbours at distance 0 are stored explicitly
     ...     onehot = pd.get_dummies(adata.obs["batch"]).to_numpy(float)
     ...     same = np.asarray((knn @ onehot * onehot).sum(1)) / np.asarray(knn.sum(1)).ravel()
@@ -579,30 +726,15 @@ def evaluate_space(
     4      sim_2          10.0        oracle          0.73
     5      sim_2          10.0  unintegrated          0.00
     """
-    if methods is None:
-        methods = {"oracle": integrate, "unintegrated": lambda a: np.asarray(a.X), **control_methods()}
-    base = space.reset_index(drop=True)
-    rows = []
-    for i, (_, row) in enumerate(base.iterrows()):
-        point = {str(k): v for k, v in row.items()}
-        adata = simulate(**point, seed=None if seed is None else seed + i)
-        for method, fn in methods.items():
-            key = f"X_{method}"
-            adata.obsm[key] = fn(adata)
-            for metric, mfn in metrics.items():
-                rows.append(
-                    {
-                        "dataset_id": f"sim_{i}",
-                        "method_id": method,
-                        "metric_id": metric,
-                        **point,
-                        "metric_value": float(mfn(adata, key)),
-                    }
-                )
-    return pd.DataFrame(rows)
+    return evaluate_datasets(simulate_space(space, simulate, seed), metrics, methods)
 
 
 # --- perturbations of real datasets ----------------------------------------------------------
+
+
+def _record(adata: AnnData, **params) -> None:
+    """Record perturbation parameters in ``adata.uns["perturbation"]`` (accumulating over perturbations)."""
+    adata.uns["perturbation"] = {**adata.uns.get("perturbation", {}), **params}
 
 
 def subsample_batches(adata: AnnData, imbalance: float, batch_key: str = "batch", seed: int | None = 0) -> AnnData:
@@ -624,7 +756,8 @@ def subsample_batches(adata: AnnData, imbalance: float, batch_key: str = "batch"
 
     Returns
     -------
-    Subsampled copy of ``adata`` (cells keep their original order).
+    Subsampled copy of ``adata`` (cells keep their original order), with the target recorded in
+    ``uns["perturbation"]["batch_imbalance"]``.
 
     Examples
     --------
@@ -637,6 +770,8 @@ def subsample_batches(adata: AnnData, imbalance: float, batch_key: str = "batch"
     475
     >>> round(ms.pp.gini(sub.obs["batch"].value_counts()), 2)
     0.5
+    >>> sub.uns["perturbation"]
+    {'batch_imbalance': 0.5}
     """
     rng = np.random.default_rng(seed)
     batch = adata.obs[batch_key].to_numpy()
@@ -645,7 +780,9 @@ def subsample_batches(adata: AnnData, imbalance: float, batch_key: str = "batch"
     total = (counts.to_numpy() / profile).min()
     target = np.maximum(1, np.floor(profile * total)).astype(int)
     keep = [rng.choice(np.flatnonzero(batch == b), n, replace=False) for b, n in zip(counts.index, target, strict=True)]
-    return adata[np.sort(np.concatenate(keep))].copy()
+    out = adata[np.sort(np.concatenate(keep))].copy()
+    _record(out, batch_imbalance=imbalance)
+    return out
 
 
 def pseudo_batches(
@@ -659,7 +796,8 @@ def pseudo_batches(
     Parameters
     ----------
     adata
-        Annotated data matrix; modified in place.
+        Annotated data matrix; modified in place (labels in ``obs``, parameters in
+        ``uns["perturbation"]``).
     n_batches
         Number of pseudo batches.
     imbalance
@@ -680,10 +818,13 @@ def pseudo_batches(
     pseudo_1    250
     pseudo_2    149
     Name: count, dtype: int64
+    >>> adata.uns["perturbation"]
+    {'n_pseudo_batches': 3, 'pseudo_batch_imbalance': 0.3}
     """
     sizes = batch_sizes(adata.n_obs, n_batches, imbalance)
     labels = np.repeat([f"pseudo_{i}" for i in range(len(sizes))], sizes)
     adata.obs[key_added] = pd.Categorical(np.random.default_rng(seed).permutation(labels))
+    _record(adata, n_pseudo_batches=n_batches, pseudo_batch_imbalance=imbalance)
 
 
 def restrict_cell_types(
@@ -711,7 +852,7 @@ def restrict_cell_types(
 
     Returns
     -------
-    Subset copy of ``adata``.
+    Subset copy of ``adata``, with the overlap recorded in ``uns["perturbation"]["cell_type_overlap"]``.
 
     Examples
     --------
@@ -725,6 +866,8 @@ def restrict_cell_types(
     batch_0       0    75    89     0
     batch_1      82    75     0     0
     batch_2      97     0     0    84
+    >>> sub.uns["perturbation"]
+    {'cell_type_overlap': 0.5}
     """
     rng = np.random.default_rng(seed)
     batch, labels = adata.obs[batch_key].to_numpy(), adata.obs[label_key].to_numpy()
@@ -737,7 +880,9 @@ def restrict_cell_types(
         if not any(p[1] == t for p in keep_pairs):
             keep_pairs.add((rng.choice(pd.unique(batch[labels == t])), t))
     mask = np.array([(b, t) in keep_pairs for b, t in zip(batch, labels, strict=True)])
-    return adata[mask].copy()
+    out = adata[mask].copy()
+    _record(out, cell_type_overlap=cell_type_overlap)
+    return out
 
 
 def coarsen_labels(
@@ -748,7 +893,8 @@ def coarsen_labels(
     Parameters
     ----------
     adata
-        Annotated data matrix; modified in place.
+        Annotated data matrix; modified in place (labels in ``obs``, the number of coarse labels in
+        ``uns["perturbation"]["n_coarse_labels"]``).
     mapping
         Mapping fine label -> coarse label; unmapped labels are kept.
     label_key
@@ -763,9 +909,12 @@ def coarsen_labels(
     >>> ms.sim.coarsen_labels(adata, {"ct_0.0": "ct_0", "ct_0.1": "ct_0"}, label_key="cell_type_fine")
     >>> sorted(adata.obs["cell_type_fine_coarse"].unique())
     ['ct_0', 'ct_1.0', 'ct_1.1', 'ct_2.0', 'ct_2.1', 'ct_3.0', 'ct_3.1', 'ct_4.0', 'ct_4.1']
+    >>> adata.uns["perturbation"]
+    {'n_coarse_labels': 9}
     """
     coarse = adata.obs[label_key].astype(str).map(lambda x: mapping.get(x, x))
     adata.obs[key_added or f"{label_key}_coarse"] = pd.Categorical(coarse)
+    _record(adata, n_coarse_labels=coarse.nunique())
 
 
 def subset_by(adata: AnnData, key: str, min_cells: int = 0) -> dict[str, AnnData]:
@@ -785,7 +934,8 @@ def subset_by(adata: AnnData, key: str, min_cells: int = 0) -> dict[str, AnnData
 
     Returns
     -------
-    Mapping category -> copy of its cells, for categories with at least ``min_cells`` cells.
+    Mapping category -> copy of its cells, for categories with at least ``min_cells`` cells; the
+    category is recorded in ``uns["perturbation"][key]``.
 
     Examples
     --------
@@ -793,6 +943,13 @@ def subset_by(adata: AnnData, key: str, min_cells: int = 0) -> dict[str, AnnData
     >>> adata = ms.sim.simulate_dataset(n_cells=600, n_groups=2)
     >>> {group: sub.n_obs for group, sub in ms.sim.subset_by(adata, "batch_group").items()}
     {'group_0': 300, 'group_1': 300}
+    >>> ms.sim.subset_by(adata, "batch_group")["group_1"].uns["perturbation"]
+    {'batch_group': 'group_1'}
     """
     values = adata.obs[key].to_numpy()
-    return {str(v): adata[values == v].copy() for v in pd.unique(values) if (values == v).sum() >= min_cells}
+    out = {}
+    for v in pd.unique(values):
+        if (values == v).sum() >= min_cells:
+            out[str(v)] = adata[values == v].copy()
+            _record(out[str(v)], **{key: str(v)})
+    return out
