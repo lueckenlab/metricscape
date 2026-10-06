@@ -237,7 +237,28 @@ The CI job is defined in `.github/workflows/test.yaml`,
 however the single point of truth for CI jobs is the Hatch test matrix defined in `pyproject.toml`.
 This means that local testing via hatch and remote testing on CI tests against the same python versions and uses the same environments.
 
+## Changelog
+
+You don’t need to edit `CHANGELOG.md` in your PR.
+When a PR is merged into `main`, the `Changelog` workflow adds its title to the `[Unreleased]` section,
+so write PR titles that make sense as changelog entries.
+The section is chosen from the PR labels:
+
+| Label                    | Section    |
+| ------------------------ | ---------- |
+| `enhancement`, `feature` | Added      |
+| `bug`, `fix`             | Fixed      |
+| `deprecation`            | Deprecated |
+| `removal`                | Removed    |
+| `security`               | Security   |
+| _(none of the above)_    | Changed    |
+
+Label a PR `skip-changelog` to leave it out; PRs opened by bots (e.g. dependabot) are always skipped.
+
 ## Publishing a release
+
+Before releasing, rename `## [Unreleased]` in `CHANGELOG.md` to `## [X.X.X]` (the new version);
+the next merged PR will start a fresh `[Unreleased]` section.
 
 ### Updating the version number
 
