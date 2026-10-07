@@ -22,6 +22,8 @@
     io.read_scores
     io.read_scores_yaml
     io.read_runs
+    io.read_dataset_features
+    io.write_dataset_features
     io.SCORE_COLUMNS
 ```
 
@@ -51,6 +53,10 @@
 
     pp.dataset_features
     pp.dataset_feature_table
+    pp.compare_dataset_features
+    pp.merge_dataset_features
+    pp.DEFAULT_COUNT_KEYS
+    pp.DEFAULT_VALUE_KEYS
     pp.gini
     pp.coefficient_of_variation
     pp.nesting

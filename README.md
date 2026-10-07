@@ -22,8 +22,12 @@ A *search space* is a set of points (datasets) described by covariates such as b
 Scores are long-format tables; input data are [AnnData](https://anndata.readthedocs.io) objects.
 Search spaces can be built in three ways:
 
-1. **Real datasets** – read OpenProblems runs (`io.read_runs`) and describe each dataset's AnnData with
-   `pp.dataset_features` (batch-size Gini/CV, nesting, cell-type overlap, isolated labels, granularity proxy).
+1. **Real datasets** – read OpenProblems runs (`io.read_runs`) and describe each dataset by properties computed from
+   its AnnData or `.h5ad` file with `pp.dataset_feature_table` (size, batch and cell-type imbalance, nesting,
+   cell-type overlap, batch–cell-type confounding, donor/tissue counts and, optionally, sparsity and the variance
+   explained by batch vs cell type). Properties that cannot be computed (e.g. annotation quality) or that you want to
+   override come from a TSV file (`io.read_dataset_features`) and are combined with `pp.merge_dataset_features`,
+   which warns where provided values disagree with the data.
 2. **Perturbed real datasets** – vary one property within an AnnData: `sim.subsample_batches` (imbalance),
    `sim.restrict_cell_types` (partial overlap), `sim.coarsen_labels` (granularity), `sim.pseudo_batches` (null),
    `sim.subset_by` (more, smaller datasets). Each records its parameters in `adata.uns["perturbation"]`, and
@@ -39,9 +43,14 @@ Search spaces can be built in three ways:
 ```python
 import metricscape as ms
 
+# dataset properties: computed from the data, completed by a curated TSV
+computed = ms.pp.dataset_feature_table({"pancreas": "pancreas.h5ad", "lung": "lung.h5ad"}, nesting_keys=["donor_id"])
+ms.io.write_dataset_features(computed, "dataset_features.tsv")  # curate, add e.g. annotation_quality
+metadata = ms.pp.merge_dataset_features(computed, ms.io.read_dataset_features("dataset_features.tsv"))
+
 # real benchmark results
 scores = ms.io.read_runs(["results/run_2025-10-11"], drop_metrics=["kbet", "hvg_overlap"])
-ex = ms.MetricExplorer(scores, metadata)  # metadata: dataset_id + covariates
+ex = ms.MetricExplorer(scores, metadata)  # or a path to a TSV with dataset_id + covariates
 ex.response("batch_imbalance_gini", diagnostics=True).query("passes")
 ex.control_drift("batch_imbalance_gini")
 ex.scaled().pooled_response("batch_imbalance_gini")
