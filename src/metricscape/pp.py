@@ -512,6 +512,11 @@ def dataset_features(
         sparsity = _sparsity(adata.X)
         if sparsity is not None:
             feats["sparsity"] = sparsity
+        if adata.isbacked and use_rep not in adata.obsm:
+            raise ValueError(
+                f"Embedding {use_rep!r} is missing and PCA cannot be computed on backed data; load the data into "
+                "memory or pass the file path to metricscape.pp.dataset_feature_table, which does so when needed."
+            )
         emb = _ensure_pca(adata, use_rep, None, 50)
         feats["batch_variance_explained"] = _variance_explained(emb, obs[batch_key])
         feats["cell_type_variance_explained"] = _variance_explained(emb, obs[label_key])
@@ -526,7 +531,8 @@ def dataset_feature_table(datasets: Mapping[str, AnnData | str | PathLike], **kw
     datasets
         Mapping dataset id -> annotated data matrix or path to an ``.h5ad`` file. Files are opened
         backed (``backed="r"``), so the expression matrix is not loaded for annotation-based
-        features.
+        features; with ``expression=True`` a file is only loaded into memory if it lacks the
+        embedding (``use_rep``) needed for the variance-explained features.
     kwargs
         Passed to :func:`~metricscape.pp.dataset_features`.
 
@@ -558,7 +564,13 @@ def dataset_feature_table(datasets: Mapping[str, AnnData | str | PathLike], **kw
 
     rows = []
     for dataset_id, data in datasets.items():
-        adata = data if isinstance(data, AnnData) else ad.read_h5ad(data, backed="r")
+        if isinstance(data, AnnData):
+            adata = data
+        else:
+            adata = ad.read_h5ad(data, backed="r")
+            if kwargs.get("expression") and kwargs.get("use_rep", "X_pca") not in adata.obsm:
+                adata.file.close()
+                adata = ad.read_h5ad(data)
         try:
             rows.append({"dataset_id": dataset_id, **dataset_features(adata, **kwargs)})
         finally:

@@ -108,6 +108,10 @@ NumPy ports of the [OpenProblems batch-integration](https://github.com/openprobl
     :toctree: generated
 
     sim.simulate_dataset
+    sim.simulate_like
+    sim.characteristic_fit
+    sim.FEATURE_PARAMS
+    sim.CALIBRATED_FEATURES
     sim.batch_sizes
     sim.integrate
     sim.overcorrect
@@ -127,6 +131,7 @@ NumPy ports of the [OpenProblems batch-integration](https://github.com/openprobl
     :toctree: generated
 
     sim.subsample_batches
+    sim.subsample_cell_types
     sim.pseudo_batches
     sim.restrict_cell_types
     sim.coarsen_labels

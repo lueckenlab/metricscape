@@ -199,3 +199,18 @@ def test_compare_and_merge_dataset_features():
     assert kept.loc["b", "n_batches"] == 6
     out = ms.pp.merge_dataset_features(computed, provided.drop(columns="n_batches"))
     assert out.attrs["feature_source"] == {"n_batches": "computed", "organism": "both", "quality": "provided"}
+
+
+def test_expression_features_on_files(tmp_path):
+    adata = ms.sim.simulate_dataset(n_cells=200)
+    adata.write_h5ad(tmp_path / "no_pca.h5ad")
+    backed = ad.read_h5ad(tmp_path / "no_pca.h5ad", backed="r")
+    with pytest.raises(ValueError, match="cannot be computed on backed data"):
+        ms.pp.dataset_features(backed, expression=True)
+    backed.file.close()
+    ms.controls.no_integration(adata, n_comps=5)  # stores X_pca
+    adata.write_h5ad(tmp_path / "with_pca.h5ad")
+    table = ms.pp.dataset_feature_table(
+        {"no_pca": tmp_path / "no_pca.h5ad", "with_pca": tmp_path / "with_pca.h5ad"}, expression=True
+    )
+    assert table["batch_variance_explained"].notna().all()

@@ -28,7 +28,8 @@ Search spaces can be built in three ways:
    explained by batch vs cell type). Properties that cannot be computed (e.g. annotation quality) or that you want to
    override come from a TSV file (`io.read_dataset_features`) and are combined with `pp.merge_dataset_features`,
    which warns where provided values disagree with the data.
-2. **Perturbed real datasets** – vary one property within an AnnData: `sim.subsample_batches` (imbalance),
+2. **Perturbed real datasets** – vary one property within an AnnData: `sim.subsample_batches` (batch imbalance),
+   `sim.subsample_cell_types` (cell-type imbalance),
    `sim.restrict_cell_types` (partial overlap), `sim.coarsen_labels` (granularity), `sim.pseudo_batches` (null),
    `sim.subset_by` (more, smaller datasets). Each records its parameters in `adata.uns["perturbation"]`, and
    `sim.evaluate_datasets` scores the perturbed AnnData objects with these parameters as covariates.
@@ -38,7 +39,9 @@ Search spaces can be built in three ways:
    [OpenProblems control methods](https://github.com/openproblems-bio/task_batch_integration) (`metricscape.controls`,
    using `scanpy` for PCA), then scored with any `metric(adata, use_rep)` (e.g. `scib-metrics` wrappers) via
    `sim.simulate_space` + `sim.evaluate_datasets` (or the shortcut `sim.evaluate_space`). Method embeddings are kept
-   in each dataset's `obsm`.
+   in each dataset's `obsm`. `sim.simulate_like` forces characteristics named as in `pp.dataset_features` (e.g. a
+   real dataset's), calibrating confounding and batch-effect strength, so one characteristic can be varied while the
+   others stay at a real dataset's values; `sim.characteristic_fit` reports target vs achieved values.
 
 ```python
 import metricscape as ms
