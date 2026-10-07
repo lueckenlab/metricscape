@@ -189,5 +189,6 @@ Wrappers of [scib-metrics](https://scib-metrics.readthedocs.io) (optional depend
     pl.response_grid
     pl.control_scatter
     pl.feature_pairs
+    pl.umaps
     pl.heatmap
 ```

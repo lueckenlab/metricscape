@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import math
-from typing import Literal
+from collections.abc import Mapping, Sequence
+from typing import Any, Literal, cast
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from anndata import AnnData
 from scipy import stats
 
 
@@ -241,4 +243,92 @@ def feature_pairs(features: pd.DataFrame, method: Literal["spearman", "pearson",
             if i == k - 1:
                 ax.set_xlabel(b, fontsize=7)
     fig.tight_layout()
+    return fig
+
+
+def umaps(
+    datasets: AnnData | Mapping[str, AnnData],
+    color: str | Sequence[str] = ("batch", "cell_type"),
+    use_rep: str | None | Sequence[str | None] = None,
+    n_neighbors: int = 15,
+    seed: int = 0,
+):
+    """UMAPs of datasets and embeddings, to get an intuition of simulated or perturbed data.
+
+    Each row shows one dataset in one representation, each column one ``adata.obs`` key. The
+    neighbour graph and UMAP are computed with :func:`scanpy.pp.neighbors` and
+    :func:`scanpy.tl.umap` and cached in ``adata.obsm["<rep>_umap"]``.
+
+    Parameters
+    ----------
+    datasets
+        One annotated data matrix or a mapping of row labels to annotated data matrices (e.g. from
+        :func:`~metricscape.sim.simulate_space`).
+    color
+        ``adata.obs`` key(s) to colour by, one column each.
+    use_rep
+        Representation(s) to embed: ``None`` for ``adata.X`` or ``adata.obsm`` keys (e.g. method
+        embeddings stored by :func:`~metricscape.sim.evaluate_datasets`). Several give one row per
+        dataset and representation.
+    n_neighbors
+        Neighbours of the kNN graph.
+    seed
+        Random seed of the UMAP.
+
+    Returns
+    -------
+    The matplotlib figure. Legends are shown in the last row.
+
+    Examples
+    --------
+    .. plot::
+
+        import metricscape as ms
+
+        space = ms.sim.SearchSpace({"batch_imbalance": (0, 0.6)}).grid(2).assign(n_cells=500, batch_effect=3)
+        datasets = ms.sim.simulate_space(space)
+        for adata in datasets.values():
+            adata.obsm["X_oracle"] = ms.sim.integrate(adata)
+        ms.pl.umaps(datasets, use_rep=[None, "X_oracle"])
+    """
+    import scanpy as sc
+
+    if isinstance(datasets, AnnData):
+        datasets = {"": datasets}
+    colors = [color] if isinstance(color, str) else list(color)
+    reps = list(use_rep) if isinstance(use_rep, list | tuple) else [use_rep]
+    panels = [(name, adata, rep) for name, adata in datasets.items() for rep in reps]
+    fig, axes = plt.subplots(
+        len(panels),
+        len(colors),
+        figsize=(3.4 * len(colors) + 1.5, 3 * len(panels)),
+        squeeze=False,
+        layout="constrained",
+    )
+    rng = np.random.default_rng(seed)
+    for i, (name, adata, rep) in enumerate(panels):
+        rep_name = "X" if rep is None else str(rep)
+        basis = f"{rep_name}_umap"
+        if basis not in adata.obsm:
+            neighbors_key = f"{rep_name}_umap_neighbors"
+            sc.pp.neighbors(
+                adata, use_rep=rep_name, n_neighbors=n_neighbors, key_added=neighbors_key, random_state=seed
+            )
+            sc.tl.umap(adata, neighbors_key=neighbors_key, key_added=basis, random_state=seed)
+        # plot cells in random order (so no group is drawn on top of all others) on a lightweight copy
+        order = rng.permutation(adata.n_obs)
+        obs = cast(pd.DataFrame, adata.obs).iloc[order][colors]
+        shown = AnnData(obs=obs, obsm=cast(Any, {basis: np.asarray(adata.obsm[basis])[order]}))
+        label = " · ".join(x for x in (name, rep_name) if x)
+        for j, key in enumerate(colors):
+            sc.pl.embedding(
+                shown,
+                basis=basis,
+                color=key,
+                ax=axes[i, j],
+                show=False,
+                frameon=False,
+                title=f"{label}\n{key}",
+                legend_loc="right margin" if i == len(panels) - 1 else "none",
+            )
     return fig
