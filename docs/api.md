@@ -86,6 +86,21 @@ NumPy ports of the [OpenProblems batch-integration](https://github.com/openprobl
     controls.CONTROL_TYPES
 ```
 
+## Metrics
+
+Wrappers of [scib-metrics](https://scib-metrics.readthedocs.io) (optional dependency, `pip install metricscape[scib]`).
+
+```{eval-rst}
+.. module:: metricscape.metrics
+.. currentmodule:: metricscape
+
+.. autosummary::
+    :toctree: generated
+
+    metrics.scib_metrics
+    metrics.METRICS
+```
+
 ## Simulation
 
 ```{eval-rst}

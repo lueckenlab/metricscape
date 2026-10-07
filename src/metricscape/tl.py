@@ -342,7 +342,7 @@ def pooled_response(df: pd.DataFrame, covariate: str, by: str = "method_id") -> 
         slope = (x * y).sum() / sxx
         sse = ((y - slope * x) ** 2).sum()
         se = np.sqrt(sse / dof / sxx)
-        p = 2 * stats.t.sf(abs(slope / se), dof) if se > 0 else 0.0
+        p = 2 * stats.t.sf(abs(slope / se), dof) if se > 0 else float(slope == 0)  # exact fit
         sst = (y**2).sum()
         rows.append(
             {

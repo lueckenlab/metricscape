@@ -43,6 +43,7 @@ DEFAULT_METRIC_TYPES: dict[str, str] = {
             "ari_batch",
             "nmi_batch",
             "bras",
+            "sbee",
             "cilisi",
             "cilisi_means",
             "ksim_mean",

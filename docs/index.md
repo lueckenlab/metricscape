@@ -7,6 +7,7 @@
 :maxdepth: 1
 
 notebooks/tutorial
+use_cases.md
 api.md
 changelog.md
 contributing.md

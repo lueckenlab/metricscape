@@ -75,7 +75,9 @@ ms.MetricExplorer(perturbed).control_drift("batch_imbalance")
 ## Getting started
 
 Please refer to the [documentation][],
-in particular, the [API documentation][].
+in particular, the [API documentation][], the tutorial and the use cases, which force series of datasets differing in
+batch imbalance, nested batch effects, cell-type overlap, sub-type structure or several characteristics at once, and
+show how the scIB metrics behave across them (`pip install metricscape[scib]` for the scIB metric wrappers).
 
 ## Installation
 
