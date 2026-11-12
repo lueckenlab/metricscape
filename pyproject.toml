@@ -30,6 +30,7 @@ dependencies = [
   "pyyaml",
   "scanpy",
   "scipy",
+  "umap-learn<0.6",
   # for debug logging (referenced from the issue template)
   "session-info2",
 ]
