@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
-from ._io import match_genes
+from ._match import match_genes
 
 if TYPE_CHECKING:
     from anndata import AnnData

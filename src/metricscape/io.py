@@ -1,9 +1,13 @@
-"""Reading benchmark scores into the canonical long-format table."""
+"""Reading inputs from disk: benchmark score tables, AnnData stores and gene-set configurations.
+
+All file readers of the package live here, so the analysis modules only take in-memory objects.
+"""
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import yaml
@@ -208,3 +212,66 @@ def read_anndata(file: str | Path, **kwargs):
             ) from None
         return ad.io.read_zarr(path) if path.suffix == ".zarr" else ad.io.read_h5ad(path)
     return _read(str(file), **kwargs)
+
+
+def _flatten(node: Any, path: tuple[str, ...], out: dict[str, list[str]], sep: str) -> None:
+    """Collect every leaf list of gene names under ``node`` into ``out``."""
+    if isinstance(node, Mapping):
+        for key, child in node.items():
+            _flatten(child, (*path, str(key)), out, sep)
+    elif isinstance(node, str):
+        out[sep.join(path)] = [node]
+    elif isinstance(node, Iterable):
+        out[sep.join(path)] = [str(g) for g in node]
+
+
+def read_gene_sets(
+    path: str | Path,
+    key: str | None = "MARKER_GENES",
+    collection: str | None = None,
+    sep: str = "/",
+) -> dict[str, list[str]]:
+    """Read gene sets from a scAtlasTb-style yaml configuration.
+
+    The workflow nests marker genes as ``MARKER_GENES: {collection: {set_name: [genes]}}``; flat
+    ``{set_name: [genes]}`` files are also accepted. Nested levels below ``key`` are flattened into
+    ``collection<sep>set_name`` names unless a single ``collection`` is requested.
+
+    Parameters
+    ----------
+    path
+        Path to the yaml file.
+    key
+        Top-level key holding the gene sets. Use ``None`` to treat the whole document as gene sets.
+    collection
+        If given, return only this collection's sets, with the collection prefix dropped.
+    sep
+        Separator joining nested level names.
+
+    Returns
+    -------
+    Mapping of set name to gene list, in file order.
+
+    Examples
+    --------
+    >>> import pathlib, tempfile
+    >>> import metricscape as ms
+    >>> import yaml
+    >>> path = pathlib.Path(tempfile.mkdtemp()) / "gene_sets.yaml"
+    >>> sets = {"MARKER_GENES": {"blood": {"T cell": ["CD3D", "CD3E"], "B cell": ["MS4A1"]}}}
+    >>> _ = path.write_text(yaml.safe_dump(sets, sort_keys=False))
+    >>> ms.io.read_gene_sets(path)
+    {'blood/T cell': ['CD3D', 'CD3E'], 'blood/B cell': ['MS4A1']}
+    >>> ms.io.read_gene_sets(path, collection="blood")
+    {'T cell': ['CD3D', 'CD3E'], 'B cell': ['MS4A1']}
+    """
+    with Path(path).open() as handle:
+        doc = yaml.safe_load(handle) or {}
+
+    node = doc if key is None else doc.get(key, {})
+    if collection is not None:
+        node = node.get(collection, {})
+
+    out: dict[str, list[str]] = {}
+    _flatten(node, (), out, sep)
+    return out

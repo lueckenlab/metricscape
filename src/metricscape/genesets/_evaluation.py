@@ -29,7 +29,7 @@ import pandas as pd
 
 from metricscape.metrics import BATCH_STATISTICS, GRAPH_KEY, get_metric, pooled_batch_statistics
 
-from ._io import match_genes
+from ._match import match_genes
 from ._sampling import expression_profile, gene_subsets, matched_random_sets
 from ._scoring import SCORE_PREFIX, score_values
 

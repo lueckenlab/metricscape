@@ -1,6 +1,6 @@
-"""Gene sets: reading, scoring, matched random controls, and their evaluation.
+"""Gene sets: resolution, scoring, matched random controls, and their evaluation.
 
-Gene sets are read from scAtlasTb-style configuration files, matched against ``adata.var_names`` with the
+Gene sets read with :func:`metricscape.io.read_gene_sets` are matched against ``adata.var_names`` with the
 same resolution rules the workflow uses, and scored under the workflow's ``gene_score:<set>`` naming
 convention, so scores produced here are interchangeable with pipeline output.
 
@@ -16,7 +16,7 @@ from ._evaluation import (
     floor_gap,
     size_matched_floor,
 )
-from ._io import match_genes, read_gene_sets
+from ._match import match_genes
 from ._sampling import expression_profile, gene_subsets, matched_random_sets
 from ._scoring import SCORE_PREFIX, score_gene_sets, score_values
 
@@ -31,7 +31,6 @@ __all__ = [
     "gene_subsets",
     "match_genes",
     "matched_random_sets",
-    "read_gene_sets",
     "score_gene_sets",
     "score_values",
     "size_matched_floor",

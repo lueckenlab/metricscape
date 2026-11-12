@@ -4,25 +4,6 @@ import pytest
 import metricscape as ms
 
 
-def test_read_gene_sets_nested_and_flat(tmp_path):
-    nested = tmp_path / "nested.yaml"
-    nested.write_text("MARKER_GENES:\n  blood:\n    T: [CD3D, CD3E]\n    B: [MS4A1]\n")
-    assert ms.genesets.read_gene_sets(nested) == {"blood/T": ["CD3D", "CD3E"], "blood/B": ["MS4A1"]}
-    assert ms.genesets.read_gene_sets(nested, collection="blood") == {"T": ["CD3D", "CD3E"], "B": ["MS4A1"]}
-
-    flat = tmp_path / "flat.yaml"
-    flat.write_text("T: [CD3D]\n")
-    assert ms.genesets.read_gene_sets(flat, key=None) == {"T": ["CD3D"]}
-
-
-def test_read_gene_sets_reproducibility_config(repro_gene_sets):
-    """The real scAtlasTb_reproducibility config, if the repo is available."""
-    sets = ms.genesets.read_gene_sets(repro_gene_sets)
-    assert sets, "no gene sets parsed"
-    assert all(isinstance(v, list) and v for v in sets.values())
-    assert all("/" in k for k in sets), "expected collection/set names from the nested config"
-
-
 def test_match_genes_fuzzy(tiny):
     exact = ms.genesets.match_genes(tiny, ["gene0", "gene1"], fuzzy=False)
     assert exact == ["gene0", "gene1"]

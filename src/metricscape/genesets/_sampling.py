@@ -18,7 +18,7 @@ import pandas as pd
 
 from metricscape._utils import as_rng
 
-from ._io import match_genes
+from ._match import match_genes
 
 if TYPE_CHECKING:
     from anndata import AnnData

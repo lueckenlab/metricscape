@@ -23,12 +23,13 @@
     io.read_scores_yaml
     io.read_runs
     io.read_anndata
+    io.read_gene_sets
     io.SCORE_COLUMNS
 ```
 
 ## Gene sets
 
-Reading scAtlasTb-style gene-set configurations, scoring them under the workflow's
+Resolving gene sets read with `io.read_gene_sets` against the data, scoring them under the workflow's
 `gene_score:<set>` convention, drawing size- and expression-matched controls, and evaluating the sets
 against those controls. See the [gene-set evaluation notebook](notebooks/gene_set_evaluation.ipynb).
 
@@ -37,13 +38,12 @@ against those controls. See the [gene-set evaluation notebook](notebooks/gene_se
 .. currentmodule:: metricscape
 ```
 
-### Reading and scoring
+### Resolving and scoring
 
 ```{eval-rst}
 .. autosummary::
     :toctree: generated
 
-    genesets.read_gene_sets
     genesets.match_genes
     genesets.score_gene_sets
     genesets.score_values
