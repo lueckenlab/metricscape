@@ -2,7 +2,7 @@
 
 from importlib.metadata import PackageNotFoundError, version
 
-from . import controls, evaluation, genesets, io, metrics, pl, pp, sim, tl
+from . import controls, genesets, io, metrics, pl, pp, sim, tl
 from .explorer import MetricExplorer
 
 try:
@@ -14,7 +14,6 @@ __all__ = [
     "MetricExplorer",
     "__version__",
     "controls",
-    "evaluation",
     "genesets",
     "io",
     "metrics",

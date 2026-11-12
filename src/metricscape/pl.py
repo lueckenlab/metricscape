@@ -247,14 +247,14 @@ def feature_pairs(features: pd.DataFrame, method: Literal["spearman", "pearson",
 def floor_curve(df: pd.DataFrame, ax=None, palette: dict[str, str] | None = None):
     """Plot the metric against gene-set size, each query set beside its own matched control band.
 
-    Reads the output of :func:`metricscape.evaluation.size_matched_floor`. When controls were drawn per
+    Reads the output of :meth:`metricscape.genesets.GeneSetEvaluation.size_matched_floor`. When controls were drawn per
     gene set (``match=True``), each set is paired with *its own* control distribution, drawn dashed in the
     same colour — pooling them would mix several different nulls, because matching reproduces each set's
     expression profile and expression level strongly affects the metric. With pooled controls
     (``match=False``) a single grey band is drawn.
 
     The two kinds of band are not the same quantity. A control band is sampling variability across
-    independently drawn gene sets, and is the distribution :func:`metricscape.evaluation.floor_gap`
+    independently drawn gene sets, and is the distribution :func:`metricscape.genesets.floor_gap`
     computes its percentile against. A query band is variability across distinct subsets of one fixed gene
     set, so it measures how unevenly the signal is spread *within* that set and collapses to zero at the
     set's full length, where only one subset exists.
@@ -262,7 +262,7 @@ def floor_curve(df: pd.DataFrame, ax=None, palette: dict[str, str] | None = None
     Parameters
     ----------
     df
-        Long table from :func:`metricscape.evaluation.size_matched_floor`.
+        Long table from :meth:`metricscape.genesets.GeneSetEvaluation.size_matched_floor`.
     ax
         Axes to draw on. A new figure is created when omitted.
     palette
@@ -323,13 +323,15 @@ def floor_curve(df: pd.DataFrame, ax=None, palette: dict[str, str] | None = None
 
 
 def batch_information(df: pd.DataFrame, statistic: str = "nmi", ax=None, palette: dict[str, str] | None = None):
-    """Plot per-gene-set batch association from :func:`metricscape.evaluation.batch_information`.
+    """Plot per-gene-set batch association from :meth:`metricscape.genesets.GeneSetEvaluation.batch_information`.
+
+    Also accepts the query-only table of :func:`metricscape.genesets.batch_information`.
 
     One row per gene set, sorted by the chosen statistic, with a reference line at that statistic's null:
     zero for the permutation-corrected ``nmi`` and ``r2``, 0.5 for the folded one-vs-rest ``auc``.
 
     When the table carries control rows — as
-    :meth:`metricscape.evaluation.GeneSetEvaluation.batch_information` produces — each gene set also gets
+    :meth:`metricscape.genesets.GeneSetEvaluation.batch_information` produces — each gene set also gets
     the ±1 sd range of random gene sets **of its own size** drawn behind it as a grey bar. A point inside
     that bar carries no more batch-associated information than arbitrary genes of the same length.
 
@@ -353,8 +355,8 @@ def batch_information(df: pd.DataFrame, statistic: str = "nmi", ax=None, palette
     if sub.empty:
         raise ValueError(f"statistic {statistic!r} not in table; available: {sorted(df['statistic'].unique())}")
 
-    has_controls = "kind" in sub.columns and (sub["kind"] == "control").any()
-    queries = sub[sub["kind"] == "query"] if "kind" in sub.columns else sub
+    has_controls = (sub["kind"] == "control").any()
+    queries = sub[sub["kind"] == "query"]
     controls = sub[sub["kind"] == "control"].groupby("n_genes")["value"].agg(["mean", "std"]) if has_controls else None
 
     queries = queries.sort_values("value")

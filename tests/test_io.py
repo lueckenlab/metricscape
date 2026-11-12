@@ -68,3 +68,10 @@ def test_read_runs(tmp_path):
     assert df["run_id"].tolist() == ["r1", "r1", "r2"]
     cov = ms.tl.coverage(df, columns="run_id")
     assert cov.loc["ilisi", "r2"] == 0 and cov.loc["ari", "r2"] == 1
+
+
+def test_read_anndata_roundtrip(tmp_path, tiny):
+    path = tmp_path / "tiny.h5ad"
+    tiny.write_h5ad(path)
+    loaded = ms.io.read_anndata(path)
+    assert loaded.shape == tiny.shape

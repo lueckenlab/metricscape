@@ -59,7 +59,7 @@ def test_feature_pairs():
 
 
 def test_floor_curve(tiny_graph, structured_set):
-    df = ms.evaluation.size_matched_floor(
+    df = ms.genesets.size_matched_floor(
         tiny_graph,
         sizes=(3, 6),
         gene_sets={"structured": structured_set},
@@ -75,7 +75,7 @@ def test_floor_curve(tiny_graph, structured_set):
 
 def test_floor_curve_draws_query_spread(tiny_graph, structured_set):
     """The query sets get a variability band, not just a mean line."""
-    df = ms.evaluation.size_matched_floor(
+    df = ms.genesets.size_matched_floor(
         tiny_graph,
         sizes=(4,),
         gene_sets={"structured": structured_set},
@@ -92,7 +92,7 @@ def test_floor_curve_draws_query_spread(tiny_graph, structured_set):
 
 def test_floor_curve_pairs_matched_controls_per_set(tiny_graph, structured_set):
     """With matched controls, each set is paired with its own band instead of a pooled one."""
-    df = ms.evaluation.size_matched_floor(
+    df = ms.genesets.size_matched_floor(
         tiny_graph,
         sizes=(4, 8),
         gene_sets={"structured": structured_set},
@@ -109,13 +109,13 @@ def test_floor_curve_pairs_matched_controls_per_set(tiny_graph, structured_set):
 
 
 def test_batch_information_plot(scored):
-    df = ms.evaluation.batch_information(scored, batch_key="batch", partition_key="cell_type")
+    df = ms.genesets.batch_information(scored, batch_key="batch", partition_key="cell_type")
     ax = ms.pl.batch_information(df, statistic="nmi")
     assert ax.get_xlabel().startswith("NMI")
     assert [t.get_text() for t in ax.get_yticklabels()] == ["clean", "dispersion", "batchy"]
 
 
 def test_batch_information_plot_unknown_statistic(scored):
-    df = ms.evaluation.batch_information(scored, batch_key="batch", statistics=["nmi"])
+    df = ms.genesets.batch_information(scored, batch_key="batch", statistics=["nmi"])
     with pytest.raises(ValueError, match="not in table"):
         ms.pl.batch_information(df, statistic="auc")

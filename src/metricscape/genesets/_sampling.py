@@ -1,207 +1,27 @@
-"""Gene-set definitions, scoring, and matched random controls.
+"""Random gene sets matched in size and expression profile, and subsets of real gene sets.
 
-Gene sets are read from scAtlasTb-style configuration files, matched against ``adata.var_names`` with the
-same resolution rules the workflow uses, and scored with :func:`scanpy.tl.score_genes` under the workflow's
-``gene_score:<set>`` naming convention, so scores produced here are interchangeable with pipeline output.
-
-The matched-control helpers exist because Moran's I of a gene-set score depends strongly on how many genes
-the set contains: averaging suppresses gene-level noise, so a larger set converges on whatever component its
-genes share, which for an arbitrary set is the generic expression axis. A baseline is therefore only
-interpretable if it is drawn at the *same* set size and from genes of comparable expression and detection.
+These exist because Moran's I of a gene-set score depends strongly on how many genes the set contains:
+averaging suppresses gene-level noise, so a larger set converges on whatever component its genes share, which
+for an arbitrary set is the generic expression axis. A baseline is therefore only interpretable if it is drawn
+at the *same* set size and from genes of comparable expression and detection.
 """
 
 from __future__ import annotations
 
-import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from itertools import combinations
 from math import comb
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
-import yaml
+
+from metricscape._utils import as_rng
+
+from ._io import match_genes
 
 if TYPE_CHECKING:
     from anndata import AnnData
-
-#: ``adata.obs`` prefix the scAtlasTb metrics module expects for gene-set scores.
-SCORE_PREFIX = "gene_score:"
-
-
-def _rng(seed: int | np.random.Generator | None) -> np.random.Generator:
-    return seed if isinstance(seed, np.random.Generator) else np.random.default_rng(seed)
-
-
-def _flatten(node: Any, path: tuple[str, ...], out: dict[str, list[str]], sep: str) -> None:
-    """Collect every leaf list of gene names under ``node`` into ``out``."""
-    if isinstance(node, Mapping):
-        for key, child in node.items():
-            _flatten(child, (*path, str(key)), out, sep)
-    elif isinstance(node, str):
-        out[sep.join(path)] = [node]
-    elif isinstance(node, Iterable):
-        out[sep.join(path)] = [str(g) for g in node]
-
-
-def read_gene_sets(
-    path: str | Path,
-    key: str | None = "MARKER_GENES",
-    collection: str | None = None,
-    sep: str = "/",
-) -> dict[str, list[str]]:
-    """Read gene sets from a scAtlasTb-style yaml configuration.
-
-    The workflow nests marker genes as ``MARKER_GENES: {collection: {set_name: [genes]}}``; flat
-    ``{set_name: [genes]}`` files are also accepted. Nested levels below ``key`` are flattened into
-    ``collection<sep>set_name`` names unless a single ``collection`` is requested.
-
-    Parameters
-    ----------
-    path
-        Path to the yaml file.
-    key
-        Top-level key holding the gene sets. Use ``None`` to treat the whole document as gene sets.
-    collection
-        If given, return only this collection's sets, with the collection prefix dropped.
-    sep
-        Separator joining nested level names.
-
-    Returns
-    -------
-    Mapping of set name to gene list, in file order.
-
-    Examples
-    --------
-    >>> import pathlib, tempfile
-    >>> import metricscape as ms
-    >>> import yaml
-    >>> path = pathlib.Path(tempfile.mkdtemp()) / "gene_sets.yaml"
-    >>> sets = {"MARKER_GENES": {"blood": {"T cell": ["CD3D", "CD3E"], "B cell": ["MS4A1"]}}}
-    >>> _ = path.write_text(yaml.safe_dump(sets, sort_keys=False))
-    >>> ms.genesets.read_gene_sets(path)
-    {'blood/T cell': ['CD3D', 'CD3E'], 'blood/B cell': ['MS4A1']}
-    >>> ms.genesets.read_gene_sets(path, collection="blood")
-    {'T cell': ['CD3D', 'CD3E'], 'B cell': ['MS4A1']}
-    """
-    with Path(path).open() as handle:
-        doc = yaml.safe_load(handle) or {}
-
-    node = doc if key is None else doc.get(key, {})
-    if collection is not None:
-        node = node.get(collection, {})
-
-    out: dict[str, list[str]] = {}
-    _flatten(node, (), out, sep)
-    return out
-
-
-def match_genes(adata: AnnData, gene_list: Sequence[str], fuzzy: bool = True) -> list[str]:
-    """Resolve gene names against ``adata.var_names``.
-
-    Reimplements the resolution rule used by the scAtlasTb metrics module: names present in
-    ``var_names`` are kept as-is, and names that are absent are treated as substring patterns so that
-    family prefixes (``IGHV``, ``HLA-``) expand to the matching variables.
-
-    Parameters
-    ----------
-    adata
-        Annotated data matrix.
-    gene_list
-        Requested gene names or substring patterns.
-    fuzzy
-        Whether absent names fall back to substring matching. Set ``False`` for exact matching only.
-
-    Returns
-    -------
-    Resolved gene names present in ``adata.var_names``.
-
-    Examples
-    --------
-    >>> import anndata as ad, numpy as np, pandas as pd
-    >>> import metricscape as ms
-    >>> adata = ad.AnnData(np.zeros((2, 3)), var=pd.DataFrame(index=["CD3D", "IGHV1-2", "IGHV3-7"]))
-    >>> ms.genesets.match_genes(adata, ["CD3D", "IGHV"])
-    ['CD3D', 'IGHV1-2', 'IGHV3-7']
-    >>> ms.genesets.match_genes(adata, ["CD3D", "IGHV"], fuzzy=False)
-    ['CD3D']
-    """
-    var_names = adata.var_names.astype(str)
-    present = [g for g in gene_list if g in set(var_names)]
-    if not fuzzy:
-        return present
-
-    missing = [str(g) for g in gene_list if g not in set(var_names)]
-    if missing:
-        mask = var_names.str.contains(pat="|".join(re.escape(g) for g in missing))
-        present = present + [g for g in var_names[mask].tolist() if g not in present]
-    return present
-
-
-def score_gene_sets(
-    adata: AnnData,
-    gene_sets: Mapping[str, Sequence[str]],
-    ctrl_size: int = 50,
-    prefix: str = SCORE_PREFIX,
-    fuzzy: bool = True,
-    use_raw: bool = False,
-    layer: str | None = None,
-    **kwargs: Any,
-) -> list[str]:
-    """Score gene sets into ``adata.obs`` under the workflow's naming convention.
-
-    Each set is scored with :func:`scanpy.tl.score_genes` and written to ``adata.obs[f"{prefix}{name}"]``,
-    which is the key the scAtlasTb metrics module reads.
-
-    ``use_raw`` defaults to ``False``, unlike :func:`scanpy.tl.score_genes`, which scores ``adata.raw``
-    whenever that slot exists. Many stored objects keep raw counts there, and scoring those instead of
-    log-normalised expression produces a score dominated by sequencing depth — which then looks like a
-    strong batch effect in every signature. Pass ``use_raw=True`` only if ``raw`` really holds the matrix
-    you mean to score.
-
-    Parameters
-    ----------
-    adata
-        Annotated data matrix with log-normalised expression in ``X``.
-    gene_sets
-        Mapping of set name to gene names.
-    ctrl_size
-        Number of reference genes per expression bin, passed to :func:`scanpy.tl.score_genes`.
-    prefix
-        ``obs`` key prefix.
-    fuzzy
-        Passed to :func:`match_genes`.
-    use_raw
-        Whether to score ``adata.raw``. Defaults to ``False``; see above.
-    layer
-        Layer to score. ``None`` uses ``adata.X``.
-    **kwargs
-        Forwarded to :func:`scanpy.tl.score_genes`.
-
-    Returns
-    -------
-    The ``obs`` keys written, in input order. Sets that resolve to no genes are skipped.
-    """
-    import scanpy as sc
-
-    written: list[str] = []
-    for name, genes in gene_sets.items():
-        resolved = match_genes(adata, genes, fuzzy=fuzzy)
-        if not resolved:
-            continue
-        score_name = f"{prefix}{name}"
-        sc.tl.score_genes(
-            adata,
-            gene_list=resolved,
-            ctrl_size=ctrl_size,
-            score_name=score_name,
-            use_raw=use_raw,
-            layer=layer,
-            **kwargs,
-        )
-        written.append(score_name)
-    return written
 
 
 def expression_profile(adata: AnnData, layer: str | None = None, n_bins: int = 25) -> pd.DataFrame:
@@ -290,7 +110,7 @@ def matched_random_sets(
     -------
     ``n_sets`` lists of gene names, each of length ``size`` (or fewer if the eligible pool is smaller).
     """
-    rng = _rng(seed)
+    rng = as_rng(seed)
     if profile is None:
         profile = expression_profile(adata, n_bins=n_bins, **kwargs)
 
@@ -385,7 +205,7 @@ def gene_subsets(
     >>> len(ms.genesets.gene_subsets(["A", "B", "C", "D"], size=2, n_subsets=50))
     6
     """
-    rng = _rng(seed)
+    rng = as_rng(seed)
     genes = list(gene_list)
     if size >= len(genes):
         return [genes]

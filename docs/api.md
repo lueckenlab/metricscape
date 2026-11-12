@@ -29,26 +29,61 @@
 ## Gene sets
 
 Reading scAtlasTb-style gene-set configurations, scoring them under the workflow's
-`gene_score:<set>` convention, and drawing size- and expression-matched controls. See the
-[gene-set evaluation notebook](notebooks/gene_set_evaluation.ipynb).
+`gene_score:<set>` convention, drawing size- and expression-matched controls, and evaluating the sets
+against those controls. See the [gene-set evaluation notebook](notebooks/gene_set_evaluation.ipynb).
 
 ```{eval-rst}
 .. module:: metricscape.genesets
 .. currentmodule:: metricscape
+```
 
+### Reading and scoring
+
+```{eval-rst}
 .. autosummary::
     :toctree: generated
 
     genesets.read_gene_sets
     genesets.match_genes
     genesets.score_gene_sets
-    genesets.expression_profile
-    genesets.matched_random_sets
-    genesets.gene_subsets
+    genesets.score_values
     genesets.SCORE_PREFIX
 ```
 
+### Random controls
+
+```{eval-rst}
+.. autosummary::
+    :toctree: generated
+
+    genesets.expression_profile
+    genesets.matched_random_sets
+    genesets.gene_subsets
+```
+
+### Evaluation
+
+Two separate questions: whether a gene set carries batch-associated information in the expression
+data (`batch_information`), and what the metric scores for a set of that size for no biological
+reason (`size_matched_floor`, `floor_gap`). `GeneSetEvaluation` runs both on shared control draws; the
+module-level functions are one-call shortcuts.
+
+```{eval-rst}
+.. autosummary::
+    :toctree: generated
+
+    genesets.GeneSetEvaluation
+    genesets.batch_information
+    genesets.size_matched_floor
+    genesets.floor_gap
+    genesets.RANDOM
+    genesets.DEFAULT_SIZES
+```
+
 ## Metrics
+
+Graph metrics shared with the scAtlasTb workflow, and statistics for the association between a per-cell
+score and a batch grouping.
 
 ```{eval-rst}
 .. module:: metricscape.metrics
@@ -62,26 +97,11 @@ Reading scAtlasTb-style gene-set configurations, scoring them under the workflow
     metrics.get_metric
     metrics.METRICS
     metrics.GRAPH_KEY
-```
-
-## Gene-set evaluation
-
-Two separate questions: whether a gene set carries batch-associated information in the expression
-data (`batch_information`), and what the metric scores for a set of that size for no biological
-reason (`size_matched_floor`, `floor_gap`).
-
-```{eval-rst}
-.. module:: metricscape.evaluation
-.. currentmodule:: metricscape
-
-.. autosummary::
-    :toctree: generated
-
-    evaluation.GeneSetEvaluation
-    evaluation.batch_information
-    evaluation.size_matched_floor
-    evaluation.floor_gap
-    evaluation.BATCH_STATISTICS
+    metrics.pooled_batch_statistics
+    metrics.batch_nmi
+    metrics.batch_auc
+    metrics.batch_r2
+    metrics.BATCH_STATISTICS
 ```
 
 ## Preprocessing
