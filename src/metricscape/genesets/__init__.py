@@ -8,9 +8,8 @@ convention, so scores produced here are interchangeable with pipeline output.
 the expensive control draws between the batch-information and size-matched-floor analyses.
 """
 
+from . import _evaluation, _scoring
 from ._evaluation import (
-    DEFAULT_SIZES,
-    RANDOM,
     GeneSetEvaluation,
     batch_information,
     floor_gap,
@@ -18,7 +17,17 @@ from ._evaluation import (
 )
 from ._match import match_genes
 from ._sampling import expression_profile, gene_subsets, matched_random_sets
-from ._scoring import SCORE_PREFIX, score_gene_sets, score_values
+from ._scoring import score_gene_sets, score_values
+
+# Re-bound here with docstrings: Sphinx reads ``#:`` comments only from the module that defines a name.
+SCORE_PREFIX: str = _scoring.SCORE_PREFIX
+"""``adata.obs`` prefix the scAtlasTb metrics module expects for gene-set scores."""
+
+RANDOM: str = _evaluation.RANDOM
+"""Label of the pooled control group in result tables; per-set groups are ``f"{RANDOM}:{name}"``."""
+
+DEFAULT_SIZES: tuple[int, ...] = _evaluation.DEFAULT_SIZES
+"""Default gene-set sizes for :meth:`~metricscape.genesets.GeneSetEvaluation.size_matched_floor`."""
 
 __all__ = [
     "DEFAULT_SIZES",

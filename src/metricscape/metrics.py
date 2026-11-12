@@ -138,7 +138,7 @@ def graph_coverage(adata: AnnData, graph_key: str = GRAPH_KEY) -> dict[str, floa
 #:
 #: Each entry takes ``(adata, values, **kwargs)`` and returns a float. Further scAtlasTb measures
 #: (pairwise local graph dissimilarity, majority-voting disagreement) can be registered here once they
-#: move out of the workflow scripts into :mod:`scatlastb_utils`.
+#: move out of the workflow scripts into ``scatlastb_utils``.
 METRICS: dict[str, Callable[..., Any]] = {"morans_i": morans_i}
 
 
@@ -165,7 +165,7 @@ def get_metric(name: str) -> Callable[..., Any]:
     return METRICS[name]
 
 
-#: Statistics available to :func:`pooled_batch_statistics`.
+#: Statistics available to :func:`~metricscape.metrics.pooled_batch_statistics`.
 BATCH_STATISTICS = ("nmi", "auc", "r2")
 
 

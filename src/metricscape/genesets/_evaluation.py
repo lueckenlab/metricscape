@@ -164,7 +164,7 @@ class GeneSetEvaluation:
 
     @property
     def excluded(self) -> set[str]:
-        """Genes never drawn as controls: the union of all resolved gene sets."""
+        """Union of all resolved gene sets, which are never drawn as controls."""
         return {g for genes in self.resolved.values() for g in genes}
 
     @property
@@ -500,7 +500,7 @@ def size_matched_floor(
     seed: int | None = 0,
     **metric_kwargs: Any,
 ) -> pd.DataFrame:
-    """One-call shortcut for :meth:`GeneSetEvaluation.size_matched_floor`.
+    """One-call shortcut for :meth:`GeneSetEvaluation.size_matched_floor <metricscape.genesets.GeneSetEvaluation.size_matched_floor>`.
 
     Builds a :class:`GeneSetEvaluation` from ``adata``, ``gene_sets`` and the scoring options and runs the
     analysis once. Construct the class directly when the same controls should also serve

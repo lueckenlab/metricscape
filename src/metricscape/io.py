@@ -183,7 +183,7 @@ def read_runs(
 def read_anndata(file: str | Path, **kwargs):
     """Read an AnnData file, preferring the scAtlasTb reader when it is installed.
 
-    :func:`scatlastb_utils.io.read_anndata` handles zarr and h5ad, supports partial reads via
+    ``scatlastb_utils.io.read_anndata`` handles zarr and h5ad, supports partial reads via
     ``select_keys`` and dask-backed slots via ``dask=True``, which matters when only ``obs`` and a
     neighbour graph are needed from an atlas-scale store. Without that package this falls back to
     :func:`anndata.io.read_zarr` or :func:`anndata.io.read_h5ad`, which read everything.
