@@ -5,10 +5,17 @@
 ```{toctree}
 :hidden: true
 :maxdepth: 1
+:caption: Usage
 
 notebooks/tutorial
-notebooks/gene_set_evaluation
 metrics.md
+notebooks/gene_set_evaluation
+```
+
+```{toctree}
+:hidden: true
+:maxdepth: 1
+
 api.md
 changelog.md
 contributing.md
