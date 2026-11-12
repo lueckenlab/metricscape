@@ -1,34 +1,9 @@
-"""Metrics on per-cell scores: spatial autocorrelation on a graph, and association with a covariate.
+"""Metrics on per-cell scores: smoothness on a neighbour graph, and association with a categorical covariate.
 
-Two families, answering different questions:
-
-**Graph metrics** (:func:`morans_i`, registered in :data:`METRICS`) ask how smooth a per-cell score is on a
-neighbour graph. Moran's I is computed on ``adata.obsp[graph_key]`` with :func:`scanpy.metrics.morans_i`,
-matching the scAtlasTb workflow's ``metrics/scripts/metrics/morans_i.py`` wrapper, so values are comparable
-with pipeline output. These depend on the graph, so they differ between integrations.
-
-**Association statistics** (:func:`nmi`, :func:`auc`, :func:`r2`) ask how much a per-cell score tells about
-a categorical covariate — batch, donor, sequencing-depth group, cell type, condition. They never touch a
-graph, so for a fixed score they are properties of the data, not of an integration.
-:func:`pooled_association` computes them within the levels of a fixed partition and pools them, which is how
-they should be reported whenever the covariate is confounded with composition.
-
-None of these metrics has a built-in "good" direction. A high value means *strong structure* or *strong
-association*; whether that is desirable depends on what the score and the covariate stand for. Each
-function's notes give its range, its value under no structure, and what it is and is not sensitive to.
-
-=====================================  ===========================================  ==========================
-Score and covariate                    High value means                             Usually
-=====================================  ===========================================  ==========================
-cell-type marker score, Moran's I      the graph keeps that biology together        desirable
-technical score (depth), Moran's I     the graph retains technical structure        undesirable
-marker score vs. cell type             the score identifies the population          desirable
-marker score vs. batch, within type    the score also tracks batch                  undesirable (or biology)
-=====================================  ===========================================  ==========================
-
-Association with a batch covariate cannot separate technical artefact from genuine between-study biology:
-donors, disease states and collection sites are confounded with batch by study design, so the quantity is
-batch-*associated* information, not proof of an artefact.
+Graph metrics (:func:`morans_i`, registered in :data:`METRICS`) depend on the graph and so differ between
+integrations; association statistics (:func:`nmi`, :func:`auc`, :func:`r2`) depend only on the score and the
+labels. None has a built-in good direction; see the "Interpreting metrics" page of the documentation for
+how to read them, and each function's notes for what applies to it specifically.
 """
 
 from __future__ import annotations
@@ -101,16 +76,13 @@ def morans_i(
     ``clip_negative=False``, means neighbours tend to have *opposite* values. A value above 1 indicates a
     degenerate graph; see :func:`graph_coverage`.
 
-    **Direction.** Higher means the score is smoother on the graph: neighbouring cells have similar values.
-    That is desirable when the score encodes biology the graph should preserve and undesirable when it
-    encodes a technical covariate (sequencing depth, batch). Moran's I does not know which; the score does.
+    **High values.** The score is smoother on the graph: neighbouring cells have similar values. Whether that
+    is desirable depends on what the score encodes (:doc:`/metrics`).
 
-    **What it is not comparable across.** The value depends on the graph (number of neighbours, which cells
-    are included) and, for gene-set scores, strongly on how many genes were averaged: averaging suppresses
-    gene-level noise, so larger random sets score higher for no biological reason. Compare a gene set against
-    random sets of the same size on the same graph
-    (:meth:`~metricscape.genesets.GeneSetEvaluation.size_matched_floor`), not against a fixed threshold or a
-    value from another dataset.
+    **Dependencies.** The value depends on the graph — number of neighbours and which cells are included —
+    and, for gene-set scores, strongly on how many genes were averaged: averaging suppresses gene-level noise,
+    so larger random sets score higher. Compare against random sets of the same size on the same graph with
+    :meth:`~metricscape.genesets.GeneSetEvaluation.size_matched_floor`.
 
     Examples
     --------
@@ -274,12 +246,11 @@ def nmi(
     ``log(n_bins)``, many labels with few bins cap the reachable maximum below 1; values are comparable only
     at a fixed ``n_bins`` and similar label entropy.
 
-    **Direction.** Higher means the score tells more about the labels. Against cell type that is the
-    intended signal; against batch, within a fixed cell-type partition, it is unwanted association.
+    **High values.** The score tells more about the labels. Whether that is desirable depends on what the
+    labels stand for (:doc:`/metrics`).
 
-    **Sensitivity.** Any difference in the score's distribution between labels counts: location, spread or
-    shape. This is why it is the statistic to report — :func:`auc` and :func:`r2` see only location
-    differences and miss a label that differs in spread alone.
+    **Sensitivity.** Any difference in the score's distribution between labels counts — location, spread or
+    shape — unlike :func:`auc` and :func:`r2`, which see location only.
 
     Examples
     --------
@@ -321,11 +292,10 @@ def auc(score: np.ndarray, labels: np.ndarray) -> float:
     AUC is folded to ``max(AUC, 1 - AUC)`` and the per-label values are averaged with equal weight.
 
     **Range and null.** 0.5 means the score does not separate any label from the rest; 1 means every label
-    is perfectly separable by a threshold on the score. The folding makes it ignore *which* way a label is
-    shifted, so it reads as strength of separation only.
+    is perfectly separable by a threshold on the score.
 
-    **Direction.** Higher means the labels are more separable by the score; whether that is desirable
-    depends on the labels, as for :func:`nmi`.
+    **High values.** The labels are more separable by the score. The folding discards *which* way a label is
+    shifted, so the value is strength of separation only.
 
     **Sensitivity.** Rank-based and therefore robust to outliers and monotone transforms, but it sees only
     location (rank) shifts: a label whose score has the same median but a different spread scores near 0.5.
@@ -367,8 +337,7 @@ def r2(score: np.ndarray, labels: np.ndarray) -> float:
     each label. It is not permutation-corrected: with ``k`` labels and ``n`` cells an unrelated score has an
     expected value of about ``(k - 1) / (n - 1)``, which matters for many small labels.
 
-    **Direction.** Higher means the label means differ more; whether that is desirable depends on the labels,
-    as for :func:`nmi`.
+    **High values.** The label means differ more relative to the spread within labels.
 
     **Sensitivity.** Location only, and on the raw scale, so it is sensitive to outliers and blind to labels
     that differ in spread or shape.
@@ -419,11 +388,8 @@ def pooled_association(
 
     Notes
     -----
-    **Why partition.** When covariate levels differ in composition, an unconditioned statistic mixes two
-    things: a clean cell-type marker looks associated with batch simply because one batch contains more of
-    the cells it marks. Computing within each level of a cell-type partition removes that composition
-    component. Leave ``partition`` as ``None`` only when composition *is* the association of interest, e.g.
-    a marker score against cell type itself.
+    Partitioning removes the composition confound between covariate and cell type; see :doc:`/metrics` for
+    when to use it and how to choose the partition.
 
     **Reading the pooled value.** It is the cell-weighted mean of per-level values, so it is dominated by the
     largest levels and on the same scale and null as the underlying statistic (see

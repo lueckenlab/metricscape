@@ -287,23 +287,11 @@ class GeneSetEvaluation:
 
         Notes
         -----
-        Each query value has two references, and they answer different questions:
-
-        - **The statistic's own null** (0 for ``nmi`` and ``r2``, 0.5 for ``auc``; see
-          :data:`~metricscape.metrics.ASSOCIATION_STATISTICS`): does the score carry *any* information about
-          the covariate? ``nmi`` is permutation-corrected, so this needs no further baseline.
-        - **The control rows**: does it carry more than an arbitrary gene set of the same size does *in this
-          dataset*? Random genes also pick up covariates that act on expression globally, such as
-          sequencing depth, and do so more strongly in small sets, so a value above the null can still sit
-          inside the control range.
-
-        Whether a high value is good depends on the covariate. Against cell type, with no partition, it is
-        the association the signature is meant to have. Against batch within a cell-type partition, it is
-        unwanted — though it can reflect genuine between-study biology rather than artefact, which no
-        statistic computed from the labels can rule out.
-
-        Report ``nmi``; ``r2`` and ``auc`` see only *location* differences between covariate levels and miss
-        a level that differs in spread alone (see :func:`~metricscape.metrics.nmi`).
+        Read each query value against its control rows, not only against the statistic's null: random genes
+        also pick up covariates that act on expression globally, such as sequencing depth, and more strongly
+        in small sets, so a value above the null can still sit inside the control range. Controls are drawn
+        once per distinct gene-set size and shared by all sets of that size. See :doc:`/metrics` for the two
+        reference points and for when a high value is desirable.
         """
         labels = _labels(self.adata, covariate_key)
         partition = _labels(self.adata, partition_key)
@@ -601,9 +589,6 @@ def floor_gap(df: pd.DataFrame, match: bool = False) -> pd.DataFrame:
     **value** for a query set is the mean over its subsets at that size. At sizes below the set's length it
     asks whether *any* subset of that many genes carries the signal; a value that is already high at small
     sizes means a few genes carry it, a steady rise means it is spread across the set.
-
-    For Moran's I, higher is "more structured on the graph than chance at this size"; as with Moran's I
-    itself, that is desirable only when the gene set encodes biology the graph should preserve.
     """
     controls = df[df["kind"] == "control"]
     rows = []

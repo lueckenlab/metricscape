@@ -29,12 +29,13 @@
 
 ## Gene sets
 
+Scoring gene sets and evaluating them against size-matched random gene sets. See the
+[gene-set evaluation notebook](notebooks/gene_set_evaluation.ipynb) for a worked example.
+
 ```{eval-rst}
-.. automodule:: metricscape.genesets
+.. module:: metricscape.genesets
 .. currentmodule:: metricscape
 ```
-
-See the [gene-set evaluation notebook](notebooks/gene_set_evaluation.ipynb) for a worked example.
 
 ### Resolving and scoring
 
@@ -61,11 +62,6 @@ See the [gene-set evaluation notebook](notebooks/gene_set_evaluation.ipynb) for 
 
 ### Evaluation
 
-Two separate questions: how much information a gene-set score carries about a covariate such as
-batch or cell type (`covariate_association`), and what the metric scores for a set of that size for no biological
-reason (`size_matched_floor`, `floor_gap`). `GeneSetEvaluation` runs both on shared control draws; the
-module-level functions are one-call shortcuts.
-
 ```{eval-rst}
 .. autosummary::
     :toctree: generated
@@ -80,8 +76,10 @@ module-level functions are one-call shortcuts.
 
 ## Metrics
 
+See [Interpreting metrics](metrics.md) for how to read them.
+
 ```{eval-rst}
-.. automodule:: metricscape.metrics
+.. module:: metricscape.metrics
 .. currentmodule:: metricscape
 
 .. autosummary::

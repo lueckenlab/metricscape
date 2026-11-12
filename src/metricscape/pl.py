@@ -336,8 +336,7 @@ def covariate_association(df: pd.DataFrame, statistic: str = "nmi", ax=None, pal
     the ±1 sd range of random gene sets **of its own size** drawn behind it as a grey bar. A point inside
     that bar carries no more information about the covariate than arbitrary genes of the same length.
 
-    The plot has no good or bad side: further right means more association, which is the aim against cell
-    type and a concern against batch.
+    Further right means more association; see :doc:`/metrics` for when that is desirable.
 
     Parameters
     ----------
