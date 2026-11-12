@@ -108,14 +108,14 @@ def test_floor_curve_pairs_matched_controls_per_set(tiny_graph, structured_set):
     assert "its matched controls" in labels
 
 
-def test_batch_information_plot(scored):
-    df = ms.genesets.batch_information(scored, batch_key="batch", partition_key="cell_type")
-    ax = ms.pl.batch_information(df, statistic="nmi")
+def test_covariate_association_plot(scored):
+    df = ms.genesets.covariate_association(scored, covariate_key="batch", partition_key="cell_type")
+    ax = ms.pl.covariate_association(df, statistic="nmi")
     assert ax.get_xlabel().startswith("NMI")
     assert [t.get_text() for t in ax.get_yticklabels()] == ["clean", "dispersion", "batchy"]
 
 
-def test_batch_information_plot_unknown_statistic(scored):
-    df = ms.genesets.batch_information(scored, batch_key="batch", statistics=["nmi"])
+def test_covariate_association_plot_unknown_statistic(scored):
+    df = ms.genesets.covariate_association(scored, covariate_key="batch", statistics=["nmi"])
     with pytest.raises(ValueError, match="not in table"):
-        ms.pl.batch_information(df, statistic="auc")
+        ms.pl.covariate_association(df, statistic="auc")

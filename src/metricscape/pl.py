@@ -322,26 +322,30 @@ def floor_curve(df: pd.DataFrame, ax=None, palette: dict[str, str] | None = None
     return ax
 
 
-def batch_information(df: pd.DataFrame, statistic: str = "nmi", ax=None, palette: dict[str, str] | None = None):
-    """Plot per-gene-set batch association from :meth:`metricscape.genesets.GeneSetEvaluation.batch_information`.
+def covariate_association(df: pd.DataFrame, statistic: str = "nmi", ax=None, palette: dict[str, str] | None = None):
+    """Plot per-gene-set covariate association from :meth:`metricscape.genesets.GeneSetEvaluation.covariate_association`.
 
-    Also accepts the query-only table of :func:`metricscape.genesets.batch_information`.
+    Also accepts the query-only table of :func:`metricscape.genesets.covariate_association`.
 
-    One row per gene set, sorted by the chosen statistic, with a reference line at that statistic's null:
-    zero for the permutation-corrected ``nmi`` and ``r2``, 0.5 for the folded one-vs-rest ``auc``.
+    One row per gene set, sorted by the chosen statistic, with a reference line at that statistic's null
+    from :data:`metricscape.metrics.ASSOCIATION_STATISTICS`: zero for the permutation-corrected ``nmi`` and
+    for ``r2``, 0.5 for the folded one-vs-rest ``auc``.
 
     When the table carries control rows — as
-    :meth:`metricscape.genesets.GeneSetEvaluation.batch_information` produces — each gene set also gets
+    :meth:`metricscape.genesets.GeneSetEvaluation.covariate_association` produces — each gene set also gets
     the ±1 sd range of random gene sets **of its own size** drawn behind it as a grey bar. A point inside
-    that bar carries no more batch-associated information than arbitrary genes of the same length.
+    that bar carries no more information about the covariate than arbitrary genes of the same length.
+
+    The plot has no good or bad side: further right means more association, which is the aim against cell
+    type and a concern against batch.
 
     Parameters
     ----------
     df
-        Long table from either batch-information entry point.
+        Long table from either covariate-association entry point.
     statistic
         Which statistic to show. ``"nmi"`` is the one to report: ``r2`` and ``auc`` see only location
-        differences between batches and miss a difference in spread.
+        differences between covariate levels and miss a difference in spread.
     ax
         Axes to draw on. A new figure is created when omitted.
     palette
@@ -360,7 +364,10 @@ def batch_information(df: pd.DataFrame, statistic: str = "nmi", ax=None, palette
     controls = sub[sub["kind"] == "control"].groupby("n_genes")["value"].agg(["mean", "std"]) if has_controls else None
 
     queries = queries.sort_values("value")
-    null = 0.5 if statistic == "auc" else 0.0
+    from .metrics import ASSOCIATION_STATISTICS
+
+    null = ASSOCIATION_STATISTICS.get(statistic, 0.0)
+    covariate = ", ".join(map(str, sub["covariate"].unique())) if "covariate" in sub else "covariate"
 
     if ax is None:
         _, ax = plt.subplots(figsize=(5.5, 0.34 * len(queries) + 1.5))
@@ -388,9 +395,9 @@ def batch_information(df: pd.DataFrame, statistic: str = "nmi", ax=None, palette
     ax.set_yticklabels(queries["gene_set"])
     ax.set_xlabel(
         {
-            "nmi": "NMI with batch (within partition)",
-            "auc": "macro one-vs-rest AUC for batch",
-            "r2": "variance explained by batch",
+            "nmi": f"NMI with {covariate}",
+            "auc": f"macro one-vs-rest AUC for {covariate}",
+            "r2": f"variance explained by {covariate}",
         }.get(statistic, statistic)
     )
     ax.margins(x=0.08, y=0.10)

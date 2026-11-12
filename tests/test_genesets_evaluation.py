@@ -5,38 +5,38 @@ import pytest
 import metricscape as ms
 
 
-def test_batch_information_separates_clean_from_batchy(scored):
-    out = ms.genesets.batch_information(scored, batch_key="batch", partition_key="cell_type")
+def test_covariate_association_separates_clean_from_batchy(scored):
+    out = ms.genesets.covariate_association(scored, covariate_key="batch", partition_key="cell_type")
     nmi = out.query("statistic == 'nmi'").set_index("gene_set")["value"]
     assert nmi["batchy"] > 0.1
     assert nmi["clean"] < 0.05
-    assert set(out["statistic"]) == set(ms.metrics.BATCH_STATISTICS)
+    assert set(out["statistic"]) == set(ms.metrics.ASSOCIATION_STATISTICS)
 
 
-def test_batch_information_nmi_sees_dispersion_where_r2_and_auc_do_not(scored):
+def test_covariate_association_nmi_sees_dispersion_where_r2_and_auc_do_not(scored):
     """A batch difference in spread but not in mean is invisible to location statistics."""
-    out = ms.genesets.batch_information(
-        scored, batch_key="batch", partition_key="cell_type", n_permutations=10
+    out = ms.genesets.covariate_association(
+        scored, covariate_key="batch", partition_key="cell_type", n_permutations=10
     ).set_index(["gene_set", "statistic"])["value"]
     assert out[("dispersion", "r2")] < 0.05
     assert out[("dispersion", "auc")] < 0.56
     assert out[("dispersion", "nmi")] > out[("dispersion", "r2")]
 
 
-def test_batch_information_partition_removes_composition_artefact(composition):
-    pooled = ms.genesets.batch_information(
-        composition, batch_key="batch", partition_key=None, statistics=["nmi"]
+def test_covariate_association_partition_removes_composition_artefact(composition):
+    pooled = ms.genesets.covariate_association(
+        composition, covariate_key="batch", partition_key=None, statistics=["nmi"]
     ).set_index("gene_set")["value"]
-    conditioned = ms.genesets.batch_information(
-        composition, batch_key="batch", partition_key="cell_type", statistics=["nmi"]
+    conditioned = ms.genesets.covariate_association(
+        composition, covariate_key="batch", partition_key="cell_type", statistics=["nmi"]
     ).set_index("gene_set")["value"]
     assert pooled["composition_only"] > conditioned["composition_only"]
     assert conditioned["composition_only"] < 0.02
 
 
-def test_batch_information_missing_score_key(scored):
+def test_covariate_association_missing_score_key(scored):
     with pytest.raises(KeyError, match="Score columns not found"):
-        ms.genesets.batch_information(scored, batch_key="batch", score_keys=["gene_score:absent"])
+        ms.genesets.covariate_association(scored, covariate_key="batch", score_keys=["gene_score:absent"])
 
 
 def test_size_matched_floor_rises_with_set_size(tiny_graph):
@@ -91,10 +91,10 @@ def test_floor_gap_degenerate_controls_give_nan_z():
     assert gap.loc[0, "n_control"] == 10
 
 
-def test_batch_information_nan_score_is_not_silently_zero(scored):
+def test_covariate_association_nan_score_is_not_silently_zero(scored):
     scored.obs["gene_score:broken"] = np.nan
-    out = ms.genesets.batch_information(
-        scored, batch_key="batch", partition_key="cell_type", score_keys=["gene_score:broken"]
+    out = ms.genesets.covariate_association(
+        scored, covariate_key="batch", partition_key="cell_type", score_keys=["gene_score:broken"]
     )
     assert out["value"].isna().all()
     assert (out["n_partitions"] == 0).all()
@@ -161,18 +161,18 @@ def test_geneset_evaluation_reuses_control_draws(tiny_graph, structured_set):
     assert ev.control_genes(5, 7)[:4] == ev.control_genes(5, 4)
 
 
-def test_geneset_evaluation_batch_information_has_controls(tiny_graph, structured_set):
+def test_geneset_evaluation_covariate_association_has_controls(tiny_graph, structured_set):
     ev = ms.genesets.GeneSetEvaluation(tiny_graph, {"structured": structured_set}, score_method="mean", seed=0)
-    out = ev.batch_information(batch_key="group", n_random=5, statistics=["nmi"])
+    out = ev.covariate_association(covariate_key="group", n_random=5, statistics=["nmi"])
     assert set(out["kind"]) == {"query", "control"}
     assert (out.loc[out["kind"] == "control", "gene_set"] == "random").all()
     assert out.loc[out["kind"] == "control", "n_genes"].unique().tolist() == [len(structured_set)]
     assert out.loc[out["kind"] == "control", "draw"].nunique() == 5
 
 
-def test_geneset_evaluation_floor_reuses_batch_information_controls(tiny_graph, structured_set):
+def test_geneset_evaluation_floor_reuses_covariate_association_controls(tiny_graph, structured_set):
     ev = ms.genesets.GeneSetEvaluation(tiny_graph, {"structured": structured_set}, score_method="mean", seed=0)
-    ev.batch_information(batch_key="group", n_random=5, statistics=["nmi"])
+    ev.covariate_association(covariate_key="group", n_random=5, statistics=["nmi"])
     cached = ev.control_scores(size=len(structured_set), n=5)
     floor = ev.size_matched_floor(sizes=(5, len(structured_set)), n_random=5, n_subsets=4)
     assert set(floor["kind"]) == {"control", "query"}
@@ -185,11 +185,11 @@ def test_geneset_evaluation_drops_unresolvable_sets(tiny_graph):
     assert ev.largest == 0
 
 
-def test_batch_information_tables_share_columns(scored, tiny_graph, structured_set):
+def test_covariate_association_tables_share_columns(scored, tiny_graph, structured_set):
     """The shortcut and the class method return the same table, so plots and pivots work on both."""
-    free = ms.genesets.batch_information(scored, batch_key="batch", statistics=["nmi"])
+    free = ms.genesets.covariate_association(scored, covariate_key="batch", statistics=["nmi"])
     ev = ms.genesets.GeneSetEvaluation(tiny_graph, {"structured": structured_set}, score_method="mean")
-    method = ev.batch_information(batch_key="group", n_random=2, statistics=["nmi"])
+    method = ev.covariate_association(covariate_key="group", n_random=2, statistics=["nmi"])
     assert list(free.columns) == list(method.columns)
     assert (free["kind"] == "query").all()
 
@@ -216,3 +216,12 @@ def test_geneset_evaluation_draws_do_not_depend_on_request_order(tiny_graph, str
 def test_size_matched_floor_without_gene_sets_keeps_all_sizes(tiny_graph):
     df = ms.genesets.size_matched_floor(tiny_graph, sizes=(2, 40), n_random=2, score_method="mean")
     assert sorted(df["n_genes"].unique()) == [2, 40]
+
+
+def test_covariate_association_records_the_covariate(tiny_graph, structured_set):
+    ev = ms.genesets.GeneSetEvaluation(tiny_graph, {"structured": structured_set}, score_method="mean", seed=0)
+    out = ev.covariate_association(covariate_key="group", n_random=2, statistics=["nmi", "auc"])
+    assert set(out["covariate"]) == {"group"}
+    ax = ms.pl.covariate_association(out, statistic="auc")
+    assert ax.get_xlabel() == "macro one-vs-rest AUC for group"
+    assert ax.lines[-1].get_xdata()[0] == ms.metrics.ASSOCIATION_STATISTICS["auc"]  # reference line at the null

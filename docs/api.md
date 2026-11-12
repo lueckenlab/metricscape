@@ -29,14 +29,12 @@
 
 ## Gene sets
 
-Resolving gene sets read with `io.read_gene_sets` against the data, scoring them under the workflow's
-`gene_score:<set>` convention, drawing size- and expression-matched controls, and evaluating the sets
-against those controls. See the [gene-set evaluation notebook](notebooks/gene_set_evaluation.ipynb).
-
 ```{eval-rst}
-.. module:: metricscape.genesets
+.. automodule:: metricscape.genesets
 .. currentmodule:: metricscape
 ```
+
+See the [gene-set evaluation notebook](notebooks/gene_set_evaluation.ipynb) for a worked example.
 
 ### Resolving and scoring
 
@@ -63,8 +61,8 @@ against those controls. See the [gene-set evaluation notebook](notebooks/gene_se
 
 ### Evaluation
 
-Two separate questions: whether a gene set carries batch-associated information in the expression
-data (`batch_information`), and what the metric scores for a set of that size for no biological
+Two separate questions: how much information a gene-set score carries about a covariate such as
+batch or cell type (`covariate_association`), and what the metric scores for a set of that size for no biological
 reason (`size_matched_floor`, `floor_gap`). `GeneSetEvaluation` runs both on shared control draws; the
 module-level functions are one-call shortcuts.
 
@@ -73,7 +71,7 @@ module-level functions are one-call shortcuts.
     :toctree: generated
 
     genesets.GeneSetEvaluation
-    genesets.batch_information
+    genesets.covariate_association
     genesets.size_matched_floor
     genesets.floor_gap
     genesets.RANDOM
@@ -82,11 +80,8 @@ module-level functions are one-call shortcuts.
 
 ## Metrics
 
-Graph metrics shared with the scAtlasTb workflow, and statistics for the association between a per-cell
-score and a batch grouping.
-
 ```{eval-rst}
-.. module:: metricscape.metrics
+.. automodule:: metricscape.metrics
 .. currentmodule:: metricscape
 
 .. autosummary::
@@ -97,11 +92,11 @@ score and a batch grouping.
     metrics.get_metric
     metrics.METRICS
     metrics.GRAPH_KEY
-    metrics.pooled_batch_statistics
-    metrics.batch_nmi
-    metrics.batch_auc
-    metrics.batch_r2
-    metrics.BATCH_STATISTICS
+    metrics.pooled_association
+    metrics.nmi
+    metrics.auc
+    metrics.r2
+    metrics.ASSOCIATION_STATISTICS
 ```
 
 ## Preprocessing
@@ -244,5 +239,5 @@ NumPy ports of the [OpenProblems batch-integration](https://github.com/openprobl
     pl.feature_pairs
     pl.heatmap
     pl.floor_curve
-    pl.batch_information
+    pl.covariate_association
 ```

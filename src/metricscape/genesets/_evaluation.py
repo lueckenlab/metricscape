@@ -2,11 +2,12 @@
 
 Two analyses, deliberately kept apart because they answer different questions and have different inputs:
 
-**Batch association of the gene-set score** (:meth:`GeneSetEvaluation.batch_information`) asks whether a
-gene set carries batch-associated information *in the expression data*. It takes scores, batch labels and a
-partition, and never touches a neighbour graph or an embedding — so it is a property of the gene set and the
-atlas, constant across integration models by construction, and belongs in its own table rather than
-alongside per-model columns where a constant column reads as a result.
+**Covariate association of the gene-set score** (:meth:`GeneSetEvaluation.covariate_association`) asks how
+much information a gene-set score carries about a categorical covariate *in the expression data*: a
+technical one such as batch or sequencing depth, or a biological one such as cell type. It takes scores,
+covariate labels and a partition, and never touches a neighbour graph or an embedding — so it is a property
+of the gene set and the atlas, constant across integration models by construction, and belongs in its own
+table rather than alongside per-model columns where a constant column reads as a result.
 
 **The size-matched floor** (:meth:`GeneSetEvaluation.size_matched_floor`) asks what Moran's I a gene set of
 a given size scores for no biological reason. Because averaging more genes suppresses gene-level noise and
@@ -16,7 +17,7 @@ at the *same* size, as a percentile of the control distribution (:func:`floor_ga
 
 Both analyses need random gene sets, and scoring them is the expensive step, so :class:`GeneSetEvaluation`
 holds the draws and their scores and both analyses read from the same cache. The module-level
-:func:`batch_information` and :func:`size_matched_floor` are one-call shortcuts for when nothing is reused.
+:func:`covariate_association` and :func:`size_matched_floor` are one-call shortcuts for when nothing is reused.
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 import pandas as pd
 
-from metricscape.metrics import BATCH_STATISTICS, GRAPH_KEY, get_metric, pooled_batch_statistics
+from metricscape.metrics import ASSOCIATION_STATISTICS, GRAPH_KEY, get_metric, pooled_association
 
 from ._match import match_genes
 from ._sampling import expression_profile, gene_subsets, matched_random_sets
@@ -43,22 +44,24 @@ RANDOM = "random"
 DEFAULT_SIZES = (5, 10, 20, 30, 50, 75, 100, 150, 200)
 
 
-def _batch_rows(
+def _association_rows(
     name: str,
     kind: str,
     n_genes: float,
     draw: float,
     score: np.ndarray,
-    batch: np.ndarray,
+    covariate: str,
+    labels: np.ndarray,
     partition: np.ndarray | None,
     statistics: Sequence[str],
     **kwargs: Any,
 ) -> list[dict[str, Any]]:
-    """Rows of the batch-information table for one score vector, one per statistic."""
-    values, n_cells, n_parts = pooled_batch_statistics(score, batch, partition, statistics, **kwargs)
+    """Rows of the covariate-association table for one score vector, one per statistic."""
+    values, n_cells, n_parts = pooled_association(score, labels, partition, statistics, **kwargs)
     return [
         {
             "gene_set": name,
+            "covariate": covariate,
             "kind": kind,
             "n_genes": n_genes,
             "draw": draw,
@@ -239,44 +242,38 @@ class GeneSetEvaluation:
             have.append(self.score(genes[draw]))
         return have
 
-    def batch_information(
+    def covariate_association(
         self,
-        batch_key: str,
+        covariate_key: str,
         partition_key: str | None = None,
-        statistics: Sequence[Literal["nmi", "auc", "r2"]] = BATCH_STATISTICS,
+        statistics: Sequence[Literal["nmi", "auc", "r2"]] = tuple(ASSOCIATION_STATISTICS),
         n_random: int = 20,
         n_bins: int = 10,
         n_permutations: int = 20,
         min_cells: int = 20,
         seed: int | np.random.Generator | None = 0,
     ) -> pd.DataFrame:
-        """Batch association of each gene-set score, against random gene sets of the same size.
+        """Association of each gene-set score with a covariate, against random gene sets of the same size.
 
         Each gene set is scored in full and compared against ``n_random`` random sets **of its own size**,
-        so the question is whether the signature carries more batch-associated information than arbitrary
-        genes of the same length. The permutation-corrected ``nmi`` already has a null of zero; the random
-        baseline answers a different question, namely how much batch a gene set of this size picks up in
-        this dataset regardless of what it contains.
-
-        ``nmi`` is the statistic to report. ``r2`` and ``auc`` see only *location* differences between
-        batches — a score with identical means and a four-fold difference in spread between studies is a
-        real artefact that both miss.
+        so the question is whether the signature carries more information about the covariate than
+        arbitrary genes of the same length.
 
         Parameters
         ----------
-        batch_key
-            ``obs`` column holding the batch labels.
+        covariate_key
+            ``obs`` column holding the categorical covariate: batch, donor, a depth grouping, cell type.
         partition_key
             ``obs`` column to condition on, held **fixed** across models. ``None`` leaves the composition
-            confound in place. See :func:`~metricscape.metrics.pooled_batch_statistics`.
+            confound in place. See :func:`~metricscape.metrics.pooled_association`.
         statistics
-            Which of :data:`~metricscape.metrics.BATCH_STATISTICS` to compute.
+            Which of :data:`~metricscape.metrics.ASSOCIATION_STATISTICS` to compute.
         n_random
             Control draws per distinct gene-set size. Set to 0 to skip the baseline.
         n_bins
             Quantile bins for the mutual-information estimate; fix it and report it.
         n_permutations
-            Permutations of the batch labels for the mutual-information null.
+            Permutations of the covariate labels for the mutual-information null.
         min_cells
             Partition levels with fewer cells than this are skipped.
         seed
@@ -284,11 +281,31 @@ class GeneSetEvaluation:
 
         Returns
         -------
-        Long table with columns ``gene_set``, ``kind`` (``"query"`` or ``"control"``), ``n_genes``,
-        ``draw``, ``statistic``, ``value``, ``n_cells`` and ``n_partitions``. Control rows carry
+        Long table with columns ``gene_set``, ``covariate``, ``kind`` (``"query"`` or ``"control"``),
+        ``n_genes``, ``draw``, ``statistic``, ``value``, ``n_cells`` and ``n_partitions``. Control rows carry
         ``gene_set == "random"`` and one row per draw.
+
+        Notes
+        -----
+        Each query value has two references, and they answer different questions:
+
+        - **The statistic's own null** (0 for ``nmi`` and ``r2``, 0.5 for ``auc``; see
+          :data:`~metricscape.metrics.ASSOCIATION_STATISTICS`): does the score carry *any* information about
+          the covariate? ``nmi`` is permutation-corrected, so this needs no further baseline.
+        - **The control rows**: does it carry more than an arbitrary gene set of the same size does *in this
+          dataset*? Random genes also pick up covariates that act on expression globally, such as
+          sequencing depth, and do so more strongly in small sets, so a value above the null can still sit
+          inside the control range.
+
+        Whether a high value is good depends on the covariate. Against cell type, with no partition, it is
+        the association the signature is meant to have. Against batch within a cell-type partition, it is
+        unwanted — though it can reflect genuine between-study biology rather than artefact, which no
+        statistic computed from the labels can rule out.
+
+        Report ``nmi``; ``r2`` and ``auc`` see only *location* differences between covariate levels and miss
+        a level that differs in spread alone (see :func:`~metricscape.metrics.nmi`).
         """
-        batch = _labels(self.adata, batch_key)
+        labels = _labels(self.adata, covariate_key)
         partition = _labels(self.adata, partition_key)
         kwargs = {
             "n_bins": n_bins,
@@ -299,13 +316,24 @@ class GeneSetEvaluation:
 
         rows: list[dict[str, Any]] = []
         for name, genes in self.resolved.items():
-            rows += _batch_rows(
-                name, "query", len(genes), np.nan, self.score(genes), batch, partition, statistics, **kwargs
+            rows += _association_rows(
+                name,
+                "query",
+                len(genes),
+                np.nan,
+                self.score(genes),
+                covariate_key,
+                labels,
+                partition,
+                statistics,
+                **kwargs,
             )
         if n_random:
             for size in sorted({len(g) for g in self.resolved.values()}):
                 for draw, score in enumerate(self.control_scores(size, n_random)):
-                    rows += _batch_rows(RANDOM, "control", size, draw, score, batch, partition, statistics, **kwargs)
+                    rows += _association_rows(
+                        RANDOM, "control", size, draw, score, covariate_key, labels, partition, statistics, **kwargs
+                    )
         return pd.DataFrame(rows)
 
     def size_matched_floor(
@@ -339,7 +367,7 @@ class GeneSetEvaluation:
             Gene-set sizes to evaluate.
         n_random
             Control draws per size (per gene set when ``match=True``). Draws already scored by
-            :meth:`batch_information` are reused.
+            :meth:`covariate_association` are reused.
         n_subsets
             Subsets drawn per gene set per size.
         metric
@@ -395,31 +423,32 @@ class GeneSetEvaluation:
         return pd.DataFrame(rows)
 
 
-def batch_information(
+def covariate_association(
     adata: AnnData,
-    batch_key: str,
+    covariate_key: str,
     partition_key: str | None = None,
     score_keys: Sequence[str] | None = None,
     gene_sets: Mapping[str, Sequence[str]] | None = None,
-    statistics: Sequence[Literal["nmi", "auc", "r2"]] = BATCH_STATISTICS,
+    statistics: Sequence[Literal["nmi", "auc", "r2"]] = tuple(ASSOCIATION_STATISTICS),
     n_bins: int = 10,
     n_permutations: int = 20,
     min_cells: int = 20,
     prefix: str = SCORE_PREFIX,
     seed: int | np.random.Generator | None = 0,
 ) -> pd.DataFrame:
-    """Batch association of gene-set scores already stored in ``adata.obs``, without a random baseline.
+    """Association of gene-set scores already stored in ``adata.obs`` with a covariate, without a baseline.
 
     Use this for scores computed elsewhere, e.g. by the scAtlasTb workflow or
     :func:`~metricscape.genesets.score_gene_sets`. To compare against random gene sets of the same size, use
-    :meth:`GeneSetEvaluation.batch_information`, which returns the same table with control rows added.
+    :meth:`GeneSetEvaluation.covariate_association`, which returns the same table with control rows added
+    and describes how to read it.
 
     Parameters
     ----------
     adata
         Annotated data matrix with gene-set scores in ``obs``.
-    batch_key
-        ``obs`` column holding the batch (study) labels.
+    covariate_key
+        ``obs`` column holding the categorical covariate: batch, donor, a depth grouping, cell type.
     partition_key
         ``obs`` column to condition on, typically a cell-type annotation or a clustering held **fixed**
         across all models. ``None`` pools all cells and leaves the composition confound in place.
@@ -428,7 +457,7 @@ def batch_information(
     gene_sets
         Alternative to ``score_keys``: evaluate ``f"{prefix}{name}"`` for each set name.
     statistics, n_bins, n_permutations, min_cells
-        See :meth:`GeneSetEvaluation.batch_information`.
+        See :meth:`GeneSetEvaluation.covariate_association`.
     prefix
         ``obs`` key prefix for gene-set scores.
     seed
@@ -436,7 +465,7 @@ def batch_information(
 
     Returns
     -------
-    The table of :meth:`GeneSetEvaluation.batch_information`, with query rows only. ``n_genes`` is the
+    The table of :meth:`GeneSetEvaluation.covariate_association`, with query rows only. ``n_genes`` is the
     length of the gene list when ``gene_sets`` is given and ``nan`` otherwise.
 
     Examples
@@ -453,7 +482,7 @@ def batch_information(
     >>> adata = ad.AnnData(np.zeros((200, 2)), obs=obs)
     >>> adata.obs["gene_score:clean"] = rng.normal(size=200)
     >>> adata.obs["gene_score:batchy"] = rng.normal(size=200) + (obs["batch"] == "b2").to_numpy() * 3.0
-    >>> out = ms.genesets.batch_information(adata, batch_key="batch", partition_key="cell_type")
+    >>> out = ms.genesets.covariate_association(adata, covariate_key="batch", partition_key="cell_type")
     >>> nmi = out.query("statistic == 'nmi'").set_index("gene_set")["value"]
     >>> bool(nmi["batchy"] > 0.3), bool(nmi["clean"] < 0.05)
     (True, True)
@@ -466,7 +495,7 @@ def batch_information(
     if missing:
         raise KeyError(f"Score columns not found in adata.obs: {missing}. Run metricscape.genesets.score_gene_sets.")
 
-    batch = _labels(adata, batch_key)
+    labels = _labels(adata, covariate_key)
     partition = _labels(adata, partition_key)
     kwargs = {
         "n_bins": n_bins,
@@ -479,7 +508,9 @@ def batch_information(
         name = str(key).removeprefix(prefix)
         n_genes = len(gene_sets[name]) if gene_sets is not None and name in gene_sets else np.nan
         score = np.asarray(adata.obs[key].values, dtype=float)
-        rows += _batch_rows(name, "query", n_genes, np.nan, score, batch, partition, statistics, **kwargs)
+        rows += _association_rows(
+            name, "query", n_genes, np.nan, score, covariate_key, labels, partition, statistics, **kwargs
+        )
     return pd.DataFrame(rows)
 
 
@@ -504,7 +535,7 @@ def size_matched_floor(
 
     Builds a :class:`GeneSetEvaluation` from ``adata``, ``gene_sets`` and the scoring options and runs the
     analysis once. Construct the class directly when the same controls should also serve
-    :meth:`GeneSetEvaluation.batch_information`.
+    :meth:`GeneSetEvaluation.covariate_association`.
 
     Parameters
     ----------
@@ -555,6 +586,24 @@ def floor_gap(df: pd.DataFrame, match: bool = False) -> pd.DataFrame:
     One row per gene set and size, with ``value`` (mean over query draws), ``control_mean``,
     ``control_sd``, ``n_control``, ``n_query``, ``percentile`` (fraction of control draws below the query
     mean) and ``z``.
+
+    Notes
+    -----
+    **percentile** is the fraction of same-size control draws the gene set exceeds, in ``[0, 1]``. 0.5 means
+    the set scores like a typical arbitrary gene set of its size; values near 1 mean it exceeds almost all of
+    them. Its resolution is ``1 / n_control``, so with 25 draws it cannot distinguish "above every control"
+    from "far above every control" — use ``z`` for that, or draw more controls.
+
+    **z** is the distance from the control mean in control standard deviations. It separates sets that all
+    reach a percentile of 1 but assumes a roughly symmetric control distribution, and is ``nan`` when the
+    controls have no usable spread.
+
+    **value** for a query set is the mean over its subsets at that size. At sizes below the set's length it
+    asks whether *any* subset of that many genes carries the signal; a value that is already high at small
+    sizes means a few genes carry it, a steady rise means it is spread across the set.
+
+    For Moran's I, higher is "more structured on the graph than chance at this size"; as with Moran's I
+    itself, that is desirable only when the gene set encodes biology the graph should preserve.
     """
     controls = df[df["kind"] == "control"]
     rows = []
