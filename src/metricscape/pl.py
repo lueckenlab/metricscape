@@ -242,3 +242,166 @@ def feature_pairs(features: pd.DataFrame, method: Literal["spearman", "pearson",
                 ax.set_xlabel(b, fontsize=7)
     fig.tight_layout()
     return fig
+
+
+def floor_curve(df: pd.DataFrame, ax=None, palette: dict[str, str] | None = None):
+    """Plot the metric against gene-set size, each query set beside its own matched control band.
+
+    Reads the output of :func:`metricscape.evaluation.size_matched_floor`. When controls were drawn per
+    gene set (``match=True``), each set is paired with *its own* control distribution, drawn dashed in the
+    same colour — pooling them would mix several different nulls, because matching reproduces each set's
+    expression profile and expression level strongly affects the metric. With pooled controls
+    (``match=False``) a single grey band is drawn.
+
+    The two kinds of band are not the same quantity. A control band is sampling variability across
+    independently drawn gene sets, and is the distribution :func:`metricscape.evaluation.floor_gap`
+    computes its percentile against. A query band is variability across distinct subsets of one fixed gene
+    set, so it measures how unevenly the signal is spread *within* that set and collapses to zero at the
+    set's full length, where only one subset exists.
+
+    Parameters
+    ----------
+    df
+        Long table from :func:`metricscape.evaluation.size_matched_floor`.
+    ax
+        Axes to draw on. A new figure is created when omitted.
+    palette
+        Optional mapping of query gene-set name to colour.
+
+    Returns
+    -------
+    The matplotlib axes.
+    """
+    if ax is None:
+        _, ax = plt.subplots(figsize=(5.5, 3.6))
+
+    controls = df[df["kind"] == "control"]
+    queries = df[df["kind"] == "query"]
+    matched = set(controls["gene_set"].unique()) != {"random"}
+
+    def _band(frame, color, alpha, dashed, label=None):
+        stats_ = frame.groupby("n_genes")["value"].agg(["mean", "std"]).sort_index()
+        (line,) = ax.plot(
+            stats_.index,
+            stats_["mean"].to_numpy(),
+            lw=1.5,
+            ls="--" if dashed else "-",
+            marker=None if dashed else "o",
+            ms=3,
+            color=color,
+            label=label,
+        )
+        spread = stats_["std"].fillna(0).to_numpy()
+        if spread.any():
+            ax.fill_between(
+                stats_.index,
+                stats_["mean"] - spread,
+                stats_["mean"] + spread,
+                color=line.get_color(),
+                alpha=alpha,
+                lw=0,
+            )
+        return line.get_color()
+
+    if not matched:
+        _band(controls, "0.45", 0.25, dashed=False, label="random baseline (±1 sd)")
+
+    for name, grp in queries.groupby("gene_set", observed=True):
+        colour = _band(grp, None if palette is None else palette.get(str(name)), 0.18, dashed=False, label=str(name))
+        if matched:
+            own = controls[controls["gene_set"] == f"random:{name}"]
+            if not own.empty:
+                _band(own, colour, 0.12, dashed=True)
+
+    if matched:
+        ax.plot([], [], ls="--", lw=1.5, color="0.45", label="its matched controls")
+
+    ax.set_xlabel("number of genes in set")
+    ax.set_ylabel("metric value")
+    ax.legend(frameon=False, fontsize=8)
+    return ax
+
+
+def batch_information(df: pd.DataFrame, statistic: str = "nmi", ax=None, palette: dict[str, str] | None = None):
+    """Plot per-gene-set batch association from :func:`metricscape.evaluation.batch_information`.
+
+    One row per gene set, sorted by the chosen statistic, with a reference line at that statistic's null:
+    zero for the permutation-corrected ``nmi`` and ``r2``, 0.5 for the folded one-vs-rest ``auc``.
+
+    When the table carries control rows — as
+    :meth:`metricscape.evaluation.GeneSetEvaluation.batch_information` produces — each gene set also gets
+    the ±1 sd range of random gene sets **of its own size** drawn behind it as a grey bar. A point inside
+    that bar carries no more batch-associated information than arbitrary genes of the same length.
+
+    Parameters
+    ----------
+    df
+        Long table from either batch-information entry point.
+    statistic
+        Which statistic to show. ``"nmi"`` is the one to report: ``r2`` and ``auc`` see only location
+        differences between batches and miss a difference in spread.
+    ax
+        Axes to draw on. A new figure is created when omitted.
+    palette
+        Optional mapping of gene-set name to colour.
+
+    Returns
+    -------
+    The matplotlib axes.
+    """
+    sub = df[df["statistic"] == statistic]
+    if sub.empty:
+        raise ValueError(f"statistic {statistic!r} not in table; available: {sorted(df['statistic'].unique())}")
+
+    has_controls = "kind" in sub.columns and (sub["kind"] == "control").any()
+    queries = sub[sub["kind"] == "query"] if "kind" in sub.columns else sub
+    controls = sub[sub["kind"] == "control"].groupby("n_genes")["value"].agg(["mean", "std"]) if has_controls else None
+
+    queries = queries.sort_values("value")
+    null = 0.5 if statistic == "auc" else 0.0
+
+    if ax is None:
+        _, ax = plt.subplots(figsize=(5.5, 0.34 * len(queries) + 1.5))
+
+    y = np.arange(len(queries))
+    for yy, row in zip(y, queries.itertuples(), strict=True):
+        if has_controls and row.n_genes in controls.index:
+            ref = controls.loc[row.n_genes]
+            sd = 0.0 if pd.isna(ref["std"]) else ref["std"]
+            ax.plot(
+                [ref["mean"] - sd, ref["mean"] + sd],
+                [yy, yy],
+                color="0.78",
+                lw=6,
+                alpha=0.7,
+                solid_capstyle="butt",
+                zorder=2,
+                label="random sets of the same size (±1 sd)" if yy == 0 else None,
+            )
+        colour = "#1b7a8c" if palette is None else palette.get(str(row.gene_set), "#1b7a8c")
+        ax.plot([null, row.value], [yy, yy], color="0.9", lw=0.9, zorder=1)
+        ax.scatter(row.value, yy, s=30, zorder=3, color=colour)
+    ax.axvline(null, color="0.55", lw=0.9)
+    ax.set_yticks(y)
+    ax.set_yticklabels(queries["gene_set"])
+    ax.set_xlabel(
+        {
+            "nmi": "NMI with batch (within partition)",
+            "auc": "macro one-vs-rest AUC for batch",
+            "r2": "variance explained by batch",
+        }.get(statistic, statistic)
+    )
+    ax.margins(x=0.08, y=0.10)
+    if null:  # for nmi/r2 the null is zero and the axis tick already says so
+        ax.annotate(
+            "null",
+            xy=(null, 1),
+            xycoords=("data", "axes fraction"),
+            xytext=(3, -8),
+            textcoords="offset points",
+            fontsize=7,
+            color="0.5",
+        )
+    if has_controls:
+        ax.legend(frameon=False, fontsize=7, loc="lower right")
+    return ax

@@ -2,7 +2,7 @@
 
 from importlib.metadata import PackageNotFoundError, version
 
-from . import controls, io, pl, pp, sim, tl
+from . import controls, evaluation, genesets, io, metrics, pl, pp, sim, tl
 from .explorer import MetricExplorer
 
 try:
@@ -10,4 +10,16 @@ try:
 except PackageNotFoundError:  # pragma: no cover
     __version__ = "unknown"
 
-__all__ = ["controls", "io", "pl", "pp", "sim", "tl", "MetricExplorer", "__version__"]
+__all__ = [
+    "MetricExplorer",
+    "__version__",
+    "controls",
+    "evaluation",
+    "genesets",
+    "io",
+    "metrics",
+    "pl",
+    "pp",
+    "sim",
+    "tl",
+]

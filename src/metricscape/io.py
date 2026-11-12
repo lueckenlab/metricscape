@@ -174,3 +174,37 @@ def read_runs(
         df = read_scores_yaml(file, keep_methods=keep_methods, drop_metrics=drop_metrics)
         frames.append(df.assign(run_id=file.parent.name))
     return pd.concat(frames, ignore_index=True)
+
+
+def read_anndata(file: str | Path, **kwargs):
+    """Read an AnnData file, preferring the scAtlasTb reader when it is installed.
+
+    :func:`scatlastb_utils.io.read_anndata` handles zarr and h5ad, supports partial reads via
+    ``select_keys`` and dask-backed slots via ``dask=True``, which matters when only ``obs`` and a
+    neighbour graph are needed from an atlas-scale store. Without that package this falls back to
+    :func:`anndata.io.read_zarr` or :func:`anndata.io.read_h5ad`, which read everything.
+
+    Parameters
+    ----------
+    file
+        Path to a ``.zarr`` or ``.h5ad`` store.
+    **kwargs
+        Forwarded to the underlying reader. Only passed on when ``scatlastb_utils`` is available, since
+        the fallback readers do not accept them.
+
+    Returns
+    -------
+    The loaded :class:`~anndata.AnnData`.
+    """
+    try:
+        from scatlastb_utils.io import read_anndata as _read
+    except ImportError:
+        import anndata as ad
+
+        path = Path(file)
+        if kwargs:
+            raise ImportError(
+                f"Reader options {sorted(kwargs)} need scatlastb-utils; install it or drop the options."
+            ) from None
+        return ad.io.read_zarr(path) if path.suffix == ".zarr" else ad.io.read_h5ad(path)
+    return _read(str(file), **kwargs)

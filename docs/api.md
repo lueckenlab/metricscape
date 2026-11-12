@@ -22,7 +22,66 @@
     io.read_scores
     io.read_scores_yaml
     io.read_runs
+    io.read_anndata
     io.SCORE_COLUMNS
+```
+
+## Gene sets
+
+Reading scAtlasTb-style gene-set configurations, scoring them under the workflow's
+`gene_score:<set>` convention, and drawing size- and expression-matched controls. See the
+[gene-set evaluation notebook](notebooks/gene_set_evaluation.ipynb).
+
+```{eval-rst}
+.. module:: metricscape.genesets
+.. currentmodule:: metricscape
+
+.. autosummary::
+    :toctree: generated
+
+    genesets.read_gene_sets
+    genesets.match_genes
+    genesets.score_gene_sets
+    genesets.expression_profile
+    genesets.matched_random_sets
+    genesets.gene_subsets
+    genesets.SCORE_PREFIX
+```
+
+## Metrics
+
+```{eval-rst}
+.. module:: metricscape.metrics
+.. currentmodule:: metricscape
+
+.. autosummary::
+    :toctree: generated
+
+    metrics.morans_i
+    metrics.graph_coverage
+    metrics.get_metric
+    metrics.METRICS
+    metrics.GRAPH_KEY
+```
+
+## Gene-set evaluation
+
+Two separate questions: whether a gene set carries batch-associated information in the expression
+data (`batch_information`), and what the metric scores for a set of that size for no biological
+reason (`size_matched_floor`, `floor_gap`).
+
+```{eval-rst}
+.. module:: metricscape.evaluation
+.. currentmodule:: metricscape
+
+.. autosummary::
+    :toctree: generated
+
+    evaluation.GeneSetEvaluation
+    evaluation.batch_information
+    evaluation.size_matched_floor
+    evaluation.floor_gap
+    evaluation.BATCH_STATISTICS
 ```
 
 ## Preprocessing
@@ -164,4 +223,6 @@ NumPy ports of the [OpenProblems batch-integration](https://github.com/openprobl
     pl.control_scatter
     pl.feature_pairs
     pl.heatmap
+    pl.floor_curve
+    pl.batch_information
 ```

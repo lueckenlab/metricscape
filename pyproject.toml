@@ -34,6 +34,9 @@ dependencies = [
   "session-info2",
 ]
 optional-dependencies.stats = [ "statsmodels" ]
+# Optimised zarr/dask readers and shared metric implementations; metricscape.io.read_anndata falls back
+# to plain anndata readers without it.
+optional-dependencies.scatlastb = [ "scatlastb-utils" ]
 # https://docs.pypi.org/project_metadata/#project-urls
 urls.Documentation = "https://metricscape.readthedocs.io/"
 urls.Homepage = "https://github.com/lueckenlab/metricscape"
