@@ -1,0 +1,53 @@
+# Environment for the analysis notebooks: metricscape (editable) + R/Bioconductor CellMixS, callable from Python via rpy2.
+#
+#   cd analysis
+#   mamba env create -f environment.yml      # or: conda env create -f environment.yml
+#   conda activate metricscape-seo
+#   python -m ipykernel install --user --name metricscape-seo   # optional: make it a Jupyter kernel
+#
+# Check that R and CellMixS are reachable from Python:
+#   python -c "from rpy2.robjects.packages import importr; importr('CellMixS'); print('ok')"
+name: metricscape-seo
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  # Python and the metricscape stack
+  - python=3.12
+  - pip
+  - numpy
+  - scipy
+  - pandas
+  - anndata
+  - scanpy
+  - umap-learn
+  - scikit-learn
+  - statsmodels
+  - matplotlib
+  # R and CellMixS (Bioconductor 3.22; all builds exist for linux-64, linux-aarch64 and macOS)
+  - r-base=4.5
+  - bioconductor-cellmixs=1.26
+  - bioconductor-singlecellexperiment
+  - r-ksamples
+  # Python <-> R bridge
+  - rpy2
+  - anndata2ri
+  # notebooks
+  - ipykernel
+  - jupyterlab
+  - nbformat
+  - nbclient
+  # dependencies of scatlastb_utils (Moran's I); see the note on scatlastb_utils below
+  - dask
+  - dask-ml
+  - leidenalg
+  - xarray
+  - adjusttext
+  # testing and linting the package
+  - pytest
+  - ruff
+  - pip:
+      - -e .. # metricscape itself (editable), relative to this file
+# scatlastb_utils (Moran's I, scAtlasTb-py PR #33) is installed separately WITHOUT its dependencies, because its
+# zarr<3 / scipy<1.17 pins would downgrade anndata and pandas here; the notebooks only load its metrics module:
+#   python -m pip install --no-deps "scatlastb_utils @ git+https://github.com/lueckenlab/scAtlasTb-py@25810d272742a71cb691f06d3a3c27d1282d1a98"
