@@ -93,7 +93,7 @@ NumPy ports of the [OpenProblems batch-integration](https://github.com/openprobl
     sim.simulate_scores
 ```
 
-### Simulated datasets and method surrogates
+### Simulated datasets
 
 ```{eval-rst}
 .. currentmodule:: metricscape
@@ -102,10 +102,8 @@ NumPy ports of the [OpenProblems batch-integration](https://github.com/openprobl
     :toctree: generated
 
     sim.simulate_dataset
+    sim.assign_batches
     sim.batch_sizes
-    sim.integrate
-    sim.overcorrect
-    sim.drift_islands
     sim.control_methods
     sim.simulate_space
     sim.evaluate_datasets

@@ -212,12 +212,15 @@ def feature_pairs(features: pd.DataFrame, method: Literal["spearman", "pearson",
 
         import metricscape as ms
 
-        space = ms.sim.SearchSpace(
-            {"n_cells": (500, 3000), "n_batches": (2, 12), "n_cell_types": (3, 15), "batch_imbalance": (0, 0.7)}
-        ).sample(12)
-        datasets = {f"sim_{i}": ms.sim.simulate_dataset(**point, seed=i) for i, point in space.iterrows()}
+        space = ms.sim.SearchSpace({"n_cells": (500, 3000), "n_batches": (2, 8), "imbalance": (0, 0.7)}).sample(12)
+        datasets = {
+            f"sim_{i}": ms.sim.subsample_batches(
+                ms.sim.simulate_dataset(n_cells=p.n_cells, n_batches=p.n_batches, seed=i), imbalance=p.imbalance
+            )
+            for i, p in space.iterrows()
+        }
         features = ms.pp.dataset_feature_table(datasets)
-        ms.pl.feature_pairs(features[["n_cells", "n_batches", "n_cell_types", "batch_imbalance_gini"]])
+        ms.pl.feature_pairs(features[["n_cells", "n_batches", "batch_imbalance_gini", "cell_type_imbalance_gini"]])
     """
     num = features.select_dtypes("number")
     corr = num.corr(method=method)
