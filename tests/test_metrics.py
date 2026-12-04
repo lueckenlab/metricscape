@@ -54,3 +54,21 @@ def test_pooled_association_partition_and_validation():
 def test_nmi_is_zero_for_unrelated_labels():
     rng = np.random.default_rng(1)
     assert ms.metrics.nmi(rng.normal(size=500), rng.choice(["a", "b"], 500), seed=0) < 0.02
+
+
+def test_morans_i_by_group_rebuilds_graphs(tiny_graph):
+    whole = ms.metrics.morans_i(tiny_graph, "structured")
+    out = ms.metrics.morans_i_by_group(tiny_graph, ["structured", "noise"], "group", n_neighbors=10, min_cells=10)
+    assert set(out["group"]) == {"0", "1", "2"}
+    assert out["edge_weight_retained"].isna().all()
+    assert (out["frac_isolated"] == 0).all()
+    within = out[out["key"] == "structured"]["value"]
+    assert (within < whole).all(), "most of the structure separates the groups"
+
+
+def test_morans_i_by_group_slice_reports_retention(tiny_graph):
+    out = ms.metrics.morans_i_by_group(tiny_graph, "structured", "group", rebuild=False, min_cells=10)
+    assert out["edge_weight_retained"].between(0, 1).all()
+    assert len(out) == 3
+    skipped = ms.metrics.morans_i_by_group(tiny_graph, "structured", "group", rebuild=False, min_cells=1000)
+    assert skipped.empty

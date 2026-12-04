@@ -70,6 +70,7 @@ Scoring gene sets and evaluating them against size-matched random gene sets. See
     genesets.covariate_association
     genesets.size_matched_floor
     genesets.floor_gap
+    genesets.top_cluster_composition
     genesets.RANDOM
     genesets.DEFAULT_SIZES
 ```
@@ -86,6 +87,7 @@ See [Interpreting metrics](metrics.md) for how to read them.
     :toctree: generated
 
     metrics.morans_i
+    metrics.morans_i_by_group
     metrics.graph_coverage
     metrics.get_metric
     metrics.METRICS
@@ -217,6 +219,8 @@ NumPy ports of the [OpenProblems batch-integration](https://github.com/openprobl
     tl.control_ordering
     tl.metric_correlation
     tl.rank_agreement
+    tl.leave_out_ranking
+    tl.replicate_spread
     tl.feature_correlation
     tl.covariate_spread
     tl.coverage

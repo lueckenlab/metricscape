@@ -157,6 +157,7 @@ class GeneSetEvaluation:
         self._control_scores: dict[tuple[str | None, int], list[np.ndarray]] = {}
         self._subsets: dict[tuple[str, int], list[list[str]]] = {}
         self._subset_scores: dict[tuple[str, int], list[np.ndarray]] = {}
+        self._set_scores: dict[str, np.ndarray] = {}
 
     @property
     def profile(self) -> pd.DataFrame:
@@ -178,6 +179,12 @@ class GeneSetEvaluation:
     def score(self, genes: Sequence[str]) -> np.ndarray:
         """Score one gene list to a per-cell vector with this object's scoring settings."""
         return score_values(self.adata, genes, self.score_method, self.ctrl_size, self.layer, self.score_kwargs)
+
+    def set_score(self, name: str) -> np.ndarray:
+        """Per-cell score of one resolved gene set in full, cached."""
+        if name not in self._set_scores:
+            self._set_scores[name] = self.score(self.resolved[name])
+        return self._set_scores[name]
 
     def _rng(self, stream: int, size: int, name: str | None = None) -> np.random.Generator:
         """Independent generator per cache entry, so extending one cache never shifts another."""
@@ -309,7 +316,7 @@ class GeneSetEvaluation:
                 "query",
                 len(genes),
                 np.nan,
-                self.score(genes),
+                self.set_score(name),
                 covariate_key,
                 labels,
                 partition,
@@ -323,6 +330,91 @@ class GeneSetEvaluation:
                         RANDOM, "control", size, draw, score, covariate_key, labels, partition, statistics, **kwargs
                     )
         return pd.DataFrame(rows)
+
+    def compare_graphs(
+        self,
+        graph_keys: Sequence[str],
+        n_random: int = 25,
+        metric: str = "morans_i",
+        **metric_kwargs: Any,
+    ) -> pd.DataFrame:
+        """Each gene set's metric value on several graphs, each read against its own size-matched floor.
+
+        Typical graphs are the unintegrated and the integrated graph of the same cells, or the graphs of all
+        integration models in a benchmark. Scores do not depend on the graph, so the gene sets and their
+        controls are scored once and only the metric is recomputed per graph.
+
+        Parameters
+        ----------
+        graph_keys
+            ``obsp`` keys of the graphs to compare.
+        n_random
+            Control draws per gene-set size; the pooled controls of :meth:`size_matched_floor` are reused.
+        metric
+            Key in :data:`metricscape.metrics.METRICS`.
+        **metric_kwargs
+            Forwarded to the metric callable.
+
+        Returns
+        -------
+        One row per graph and gene set, with ``graph``, ``gene_set``, ``n_genes``, ``value`` (the full gene
+        set) and the columns of :func:`floor_gap` (``control_mean``, ``control_sd``, ``n_control``,
+        ``percentile``, ``z``) computed against controls of the set's own size on the same graph.
+
+        Notes
+        -----
+        The floor is recomputed per graph because it differs between graphs: a graph that keeps more
+        generic expression structure, such as sequencing depth, gives random gene sets a higher value too.
+        Compare a gene set across graphs by its position against each floor, not by the raw difference.
+
+        A value that stays above its floor on both the unintegrated and the integrated graph is structure
+        that does not depend on batch structure in the graph. A value that falls to its floor once batch
+        effects are removed was carried by them. Across many models, removing batch effects and removing
+        biology both lower the value, so a trend over models is ambiguous; the unintegrated-versus-integrated
+        pair is the comparison where the biology can be argued to be intact.
+        """
+        if not graph_keys:
+            raise ValueError("graph_keys is empty")
+        if not self.resolved:
+            raise ValueError("compare_graphs needs at least one resolved gene set")
+        metric_fn = get_metric(metric)
+
+        def _value(score: np.ndarray, graph_key: str) -> float:
+            if np.all(np.isnan(score)):
+                return float("nan")
+            return float(metric_fn(self.adata, score, graph_key=graph_key, **metric_kwargs))
+
+        sizes = sorted({len(g) for g in self.resolved.values()})
+        rows: list[dict[str, Any]] = []
+        for graph_key in graph_keys:
+            for size in sizes:
+                for draw, score in enumerate(self.control_scores(size, n_random)):
+                    value = _value(score, graph_key)
+                    rows.append(
+                        {
+                            "graph": graph_key,
+                            "gene_set": RANDOM,
+                            "kind": "control",
+                            "n_genes": size,
+                            "draw": draw,
+                            "value": value,
+                        }
+                    )
+            for name, genes in self.resolved.items():
+                rows.append(
+                    {
+                        "graph": graph_key,
+                        "gene_set": name,
+                        "kind": "query",
+                        "n_genes": len(genes),
+                        "draw": 0,
+                        "value": _value(self.set_score(name), graph_key),
+                    }
+                )
+        table = pd.DataFrame(rows)
+        gaps = [floor_gap(grp).assign(graph=key) for key, grp in table.groupby("graph", sort=False)]
+        out = pd.concat(gaps, ignore_index=True).drop(columns="n_query")
+        return out[["graph", *[c for c in out.columns if c != "graph"]]]
 
     def size_matched_floor(
         self,

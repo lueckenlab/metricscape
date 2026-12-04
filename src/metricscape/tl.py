@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal
 
 import numpy as np
@@ -744,3 +744,153 @@ def coverage(df: pd.DataFrame, index: str = "metric_id", columns: str = "method_
     kbet         1     1
     """
     return df.pivot_table(index=index, columns=columns, values="dataset_id", aggfunc="nunique", fill_value=0)
+
+
+def leave_out_ranking(
+    df: pd.DataFrame,
+    groups: Mapping[str, Sequence[str]] | None = None,
+    aggregate: Callable[[pd.DataFrame], pd.Series] | None = None,
+) -> pd.DataFrame:
+    """How the method ranking changes when metrics are removed from the aggregate score.
+
+    Parameters
+    ----------
+    df
+        Long score table.
+    groups
+        Metrics to remove together, as ``{label: [metric_id, ...]}``, e.g. every Moran's I term of a
+        benchmark. ``None`` removes each metric on its own.
+    aggregate
+        Function from a method x metric table to one aggregate score per method. ``None`` takes the mean over
+        metrics. Pass the benchmark's own weighting to reproduce its ranking.
+
+    Returns
+    -------
+    One row per dataset and removed group, with ``dataset_id``, ``removed``, ``n_metrics`` (left in the
+    aggregate), ``spearman`` (between the full and the reduced ranking), ``top_full``, ``top_reduced`` and
+    ``top_changed``.
+
+    Notes
+    -----
+    Both outcomes are informative. A ranking that barely changes means the removed metrics do not decide the
+    result; a ranking that changes means they contribute information the remaining metrics do not. Report
+    whether the top method changes alongside the rank correlation: a high correlation can hide a different
+    winner.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> import metricscape as ms
+    >>> scores = pd.DataFrame(
+    ...     {
+    ...         "dataset_id": "d1",
+    ...         "method_id": ["scvi"] * 3 + ["harmony"] * 3 + ["pca"] * 3,
+    ...         "metric_id": ["ari", "nmi", "morans_i"] * 3,
+    ...         "metric_value": [0.8, 0.7, 0.2, 0.6, 0.6, 0.9, 0.3, 0.2, 0.5],
+    ...     }
+    ... )
+    >>> out = ms.tl.leave_out_ranking(scores, groups={"morans_i": ["morans_i"]})
+    >>> out[["removed", "top_full", "top_reduced", "top_changed"]]
+        removed top_full top_reduced  top_changed
+    0  morans_i  harmony        scvi         True
+    """
+    if aggregate is None:
+
+        def aggregate(wide: pd.DataFrame) -> pd.Series:
+            return wide.mean(axis=1)
+
+    metrics = sorted(df["metric_id"].unique())
+    if groups is None:
+        groups = {m: [m] for m in metrics}
+    rows = []
+    for dataset, sub in df.groupby("dataset_id", sort=False):
+        wide = sub.pivot_table(index="method_id", columns="metric_id", values="metric_value")
+        full = aggregate(wide)
+        for label, removed in groups.items():
+            kept = [c for c in wide.columns if c not in set(removed)]
+            if not kept or len(kept) == wide.shape[1]:
+                continue
+            reduced = aggregate(wide[kept])
+            rho = stats.spearmanr(full, reduced.loc[full.index]).statistic if len(full) > 2 else np.nan
+            rows.append(
+                {
+                    "dataset_id": dataset,
+                    "removed": label,
+                    "n_metrics": len(kept),
+                    "spearman": float(rho),
+                    "top_full": full.idxmax(),
+                    "top_reduced": reduced.idxmax(),
+                    "top_changed": bool(full.idxmax() != reduced.idxmax()),
+                }
+            )
+    return pd.DataFrame(
+        rows, columns=["dataset_id", "removed", "n_metrics", "spearman", "top_full", "top_reduced", "top_changed"]
+    )
+
+
+def replicate_spread(df: pd.DataFrame, replicate_key: str = "seed", confidence: float = 0.95) -> pd.DataFrame:
+    """Run-to-run spread of each metric, and the smallest difference between two methods worth reading.
+
+    Parameters
+    ----------
+    df
+        Long score table with one row per replicate run, identified by ``replicate_key`` (e.g. the seed or
+        the ``k`` of the neighbour graph).
+    replicate_key
+        Column identifying replicates of the same dataset, method and metric.
+    confidence
+        Two-sided confidence level for ``min_difference``.
+
+    Returns
+    -------
+    One row per dataset and metric, with ``n_methods``, ``n_replicates`` (median per method), ``sd`` (pooled
+    within-method standard deviation over replicates) and ``min_difference``.
+
+    Notes
+    -----
+    **sd** pools the replicate variance over methods, so it is the noise of one run of one method.
+    **min_difference** is ``z * sqrt(2) * sd``: the difference between two single runs that exceeds run-to-run
+    noise at the given confidence, assuming roughly normal noise of equal size for both. Differences smaller
+    than this are not interpretable as method differences.
+
+    Small spread is necessary, not sufficient: a metric that rewarded the wrong structure could be just as
+    stable across seeds as a good one.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> import metricscape as ms
+    >>> runs = pd.DataFrame(
+    ...     {
+    ...         "dataset_id": "d1",
+    ...         "method_id": ["scvi"] * 3 + ["pca"] * 3,
+    ...         "metric_id": "morans_i",
+    ...         "seed": [0, 1, 2] * 2,
+    ...         "metric_value": [0.44, 0.45, 0.46, 0.33, 0.34, 0.35],
+    ...     }
+    ... )
+    >>> ms.tl.replicate_spread(runs).round(3)
+      dataset_id metric_id  n_methods  n_replicates    sd  min_difference
+    0         d1  morans_i          2           3.0  0.01           0.028
+    """
+    z = stats.norm.ppf(0.5 + confidence / 2)
+    rows = []
+    for (dataset, metric), sub in df.groupby(["dataset_id", "metric_id"], sort=False):
+        per_method = sub.groupby("method_id")["metric_value"].agg(["var", "count"])
+        per_method = per_method[per_method["count"] > 1]
+        if per_method.empty:
+            sd = float("nan")
+        else:
+            dof = per_method["count"] - 1
+            sd = float(np.sqrt((per_method["var"] * dof).sum() / dof.sum()))
+        rows.append(
+            {
+                "dataset_id": dataset,
+                "metric_id": metric,
+                "n_methods": int(sub["method_id"].nunique()),
+                "n_replicates": float(sub.groupby("method_id")[replicate_key].nunique().median()),
+                "sd": sd,
+                "min_difference": float(z * np.sqrt(2) * sd),
+            }
+        )
+    return pd.DataFrame(rows)

@@ -225,3 +225,45 @@ def test_covariate_association_records_the_covariate(tiny_graph, structured_set)
     ax = ms.pl.covariate_association(out, statistic="auc")
     assert ax.get_xlabel() == "macro one-vs-rest AUC for group"
     assert ax.lines[-1].get_xdata()[0] == ms.metrics.ASSOCIATION_STATISTICS["auc"]  # reference line at the null
+
+
+def _add_random_graph(adata, key="random", seed=0):
+    """A graph on an embedding unrelated to expression: no score is structured on it."""
+    import scanpy as sc
+
+    adata.obsm["X_random"] = np.random.default_rng(seed).normal(size=(adata.n_obs, 5))
+    sc.pp.neighbors(adata, n_neighbors=10, use_rep="X_random", key_added=key)
+    return f"{key}_connectivities"
+
+
+def test_compare_graphs_reads_each_graph_against_its_own_floor(tiny_graph, structured_set):
+    random_key = _add_random_graph(tiny_graph)
+    ev = ms.genesets.GeneSetEvaluation(tiny_graph, {"structured": structured_set}, score_method="mean")
+    out = ev.compare_graphs(["connectivities", random_key], n_random=10).set_index("graph")
+    assert list(out.columns[:3]) == ["gene_set", "n_genes", "value"]
+    assert (out["n_control"] == 10).all()
+    # The fixture's depth factor is smooth on the expression graph, so random sets reach a high floor there
+    # and the structured set sits on it; on the unrelated graph both are near zero.
+    assert out.loc["connectivities", "control_mean"] > 0.5
+    assert out.loc[random_key, "control_mean"] < 0.1
+    assert out.loc["connectivities", "value"] - out.loc["connectivities", "control_mean"] < 0.05
+    assert out.loc["connectivities", "percentile"] < 1.0
+
+
+def test_compare_graphs_scores_once_for_all_graphs(tiny_graph, structured_set, monkeypatch):
+    random_key = _add_random_graph(tiny_graph)
+    ev = ms.genesets.GeneSetEvaluation(tiny_graph, {"structured": structured_set}, score_method="mean")
+    calls = []
+    original = ev.score
+    monkeypatch.setattr(ev, "score", lambda genes: calls.append(1) or original(genes))
+    ev.compare_graphs(["connectivities", random_key], n_random=5)
+    assert len(calls) == 1 + 5, "one full-set score plus the controls, independent of the number of graphs"
+    ev.size_matched_floor(sizes=[len(structured_set)], n_random=5, n_subsets=1)
+    assert len(calls) == 1 + 5 + 1, "the floor reuses the controls and only adds the one subset"
+
+
+def test_compare_graphs_validates_input(tiny_graph, structured_set):
+    with pytest.raises(ValueError, match="graph_keys"):
+        ms.genesets.GeneSetEvaluation(tiny_graph, {"s": structured_set}, score_method="mean").compare_graphs([])
+    with pytest.raises(ValueError, match="resolved gene set"):
+        ms.genesets.GeneSetEvaluation(tiny_graph, score_method="mean").compare_graphs(["connectivities"])
