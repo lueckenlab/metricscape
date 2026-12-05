@@ -30,6 +30,9 @@ the same graph at the same set size.
 Steps 1 and 2 are properties of the gene set and the atlas; they need no integration model. Steps 3 to 6
 use the benchmark's per-model output.
 
+The [worked example](notebooks/morans_validation_demo.ipynb) runs every step on a simulated atlas where the
+origin of each gene programme is known.
+
 ### 1. Floor
 
 Random genes are not structureless. Averaging more genes suppresses gene-level noise and converges on the

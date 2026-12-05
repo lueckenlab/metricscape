@@ -11,4 +11,5 @@ notebooks/tutorial
 metrics.md
 notebooks/gene_set_evaluation
 morans_validation.md
+notebooks/morans_validation_demo
 ```
