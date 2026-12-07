@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning][].
 
 ## [Unreleased]
 
+### Added
+
+- `metrics` module with a NumPy re-implementation of the NEST-Score batch-mixing metric (`metrics.nest_score`, `metrics.nest_score_cells`, `metrics.nest_pairwise`), including an optional label-conditioned variant
+
 ### Changed
 
 - Migrated project setup to [cookiecutter-scverse](https://github.com/scverse/cookiecutter-scverse)
