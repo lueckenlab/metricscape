@@ -253,7 +253,7 @@ def _cell_type_structure(
     return centres[types], {"cell_type": labels}, types
 
 
-#: Biological structures for :func:`simulate_dataset`. Each generator takes ``(n_cells, n_dims, rng, **settings)``
+#: Biological structures for :func:`~metricscape.sim.simulate_dataset`. Each generator takes ``(n_cells, n_dims, rng, **settings)``
 #: and returns ``(coordinates, {obs column: labels}, groups)``.
 STRUCTURES: dict[str, Callable[..., tuple[np.ndarray, dict[str, np.ndarray], np.ndarray]]] = {
     "cell_type": _cell_type_structure,
@@ -403,11 +403,17 @@ def simulate_dataset(
         | {column: pd.Categorical(labels) for column, labels in annotation.items()},
         index=[f"cell_{i}" for i in range(n_cells)],
     )
+    # anndata annotates obsm values as Sequence, which numpy arrays are not to type checkers
+    obsm: dict[str, Any] = {
+        "X_emb": embedding,
+        "X_bio": x_bio.astype(np.float32),
+        "X_batch": x_batch.astype(np.float32),
+    }
     return AnnData(
         X=embedding.copy(),
         obs=obs,
         var=pd.DataFrame(index=[f"dim_{i}" for i in range(n_dims)]),
-        obsm={"X_emb": embedding, "X_bio": x_bio.astype(np.float32), "X_batch": x_batch.astype(np.float32)},
+        obsm=obsm,
         uns={"sim_params": params},
     )
 

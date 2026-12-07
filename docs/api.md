@@ -102,6 +102,9 @@ NumPy ports of the [OpenProblems batch-integration](https://github.com/openprobl
     :toctree: generated
 
     sim.simulate_dataset
+    sim.CELL_TYPE_DISTANCE
+    sim.BATCH_DISTANCE
+    sim.STRUCTURES
     sim.assign_batches
     sim.batch_sizes
     sim.partial_shuffle
