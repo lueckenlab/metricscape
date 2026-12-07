@@ -203,7 +203,8 @@ def test_metric_validity_end_to_end():
     assert validity.loc["label_r2", "quality_correlation"] == pytest.approx(1)
     assert validity.loc["label_r2", "verdict"] == "pass"
     # the simulated batch effect is as large as the cell-type separation, so removing it does raise the metric
-    assert validity.loc["batch_r2", "quality_correlation"] == pytest.approx(1)
+    # (the curve flattens near perfect batch removal, so neighbouring levels can swap on some platforms)
+    assert validity.loc["batch_r2", "quality_correlation"] > 0.9
     # but batch variance also follows cell-type composition: shuffling cells inflates the metric, and with
     # batch-specific cell types even the perfect label embedding looks no better than no integration
     assert validity.loc["batch_r2", "off_target_effect"] < -0.1
