@@ -104,10 +104,26 @@ NumPy ports of the [OpenProblems batch-integration](https://github.com/openprobl
     sim.simulate_dataset
     sim.assign_batches
     sim.batch_sizes
+    sim.partial_shuffle
     sim.control_methods
     sim.simulate_space
     sim.evaluate_datasets
     sim.evaluate_space
+```
+
+### Graded integrations of known quality
+
+Method surrogates that degrade batch correction or bio-conservation in controlled steps, used to check
+whether a metric follows the true integration quality (see [Validating metrics](metric_validity.md)).
+
+```{eval-rst}
+.. currentmodule:: metricscape
+
+.. autosummary::
+    :toctree: generated
+
+    sim.graded_integrations
+    sim.evaluate_graded_integrations
 ```
 
 ### Perturbing real datasets
@@ -149,6 +165,24 @@ NumPy ports of the [OpenProblems batch-integration](https://github.com/openprobl
     tl.fdr_bh
 ```
 
+### Metric validity
+
+Whether a metric measures what it claims to measure; the concepts are explained in
+[Validating metrics](metric_validity.md).
+
+```{eval-rst}
+.. currentmodule:: metricscape
+
+.. autosummary::
+    :toctree: generated
+
+    tl.metric_validity
+    tl.validity_checks
+    tl.quality_response
+    tl.VALIDITY_CRITERIA
+    tl.REFERENCE_CONTROLS
+```
+
 ## Plotting
 
 ```{eval-rst}
@@ -162,4 +196,6 @@ NumPy ports of the [OpenProblems batch-integration](https://github.com/openprobl
     pl.control_scatter
     pl.feature_pairs
     pl.heatmap
+    pl.quality_response
+    pl.metric_validity
 ```

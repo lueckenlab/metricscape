@@ -57,7 +57,13 @@ def test_simulate_scores_is_valid_score_table():
 
 def knn_mixing(adata, use_rep, k=15):
     """Toy batch-mixing metric on a scanpy kNN graph: fraction of neighbours from another batch."""
-    sc.pp.neighbors(adata, use_rep=use_rep, n_neighbors=k, key_added=f"{use_rep}_knn")
+    rep = use_rep
+    if sparse.issparse(adata.obsm[use_rep]):  # scanpy's connectivities fail on sparse use_rep (umap-learn 0.6)
+        rep = f"{use_rep}_dense"
+        adata.obsm[rep] = adata.obsm[use_rep].toarray()
+    sc.pp.neighbors(adata, use_rep=rep, n_neighbors=k, key_added=f"{use_rep}_knn")
+    if rep != use_rep:
+        del adata.obsm[rep]
     knn = adata.obsp[f"{use_rep}_knn_distances"].copy()
     knn.data[:] = 1  # neighbours at distance 0 are stored explicitly
     onehot = pd.get_dummies(adata.obs["batch"]).to_numpy(float)

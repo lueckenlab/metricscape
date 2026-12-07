@@ -7,6 +7,7 @@
 :maxdepth: 1
 
 notebooks/tutorial
+metric_validity.md
 api.md
 changelog.md
 contributing.md

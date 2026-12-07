@@ -10,6 +10,11 @@ space is sampled from parameter ranges. Metric behaviour over a simulated space 
   scored with user metrics (:func:`~metricscape.sim.evaluate_datasets`,
   :func:`~metricscape.sim.evaluate_space`).
 
+*Graded integrations* (:func:`~metricscape.sim.graded_integrations`) are method surrogates of known
+quality that degrade either batch correction or bio-conservation of a simulated dataset in controlled
+steps; scoring them (:func:`~metricscape.sim.evaluate_graded_integrations`) shows whether a metric follows
+the true quality.
+
 Perturbations of real AnnData datasets (:func:`~metricscape.sim.subsample_batches`,
 :func:`~metricscape.sim.pseudo_batches`, :func:`~metricscape.sim.restrict_cell_types`,
 :func:`~metricscape.sim.coarsen_labels`, :func:`~metricscape.sim.subset_by`) vary one dataset
@@ -18,7 +23,7 @@ property while holding the rest of the dataset fixed.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import numpy as np
@@ -410,6 +415,72 @@ def simulate_dataset(
 # --- evaluation ---------------------------------------------------------------------------------
 
 
+def _simulated_parts(adata: AnnData) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Biological part, batch part and noise of an embedding from :func:`simulate_dataset`."""
+    missing = [key for key in ("X_emb", "X_bio", "X_batch") if key not in adata.obsm]
+    if missing:
+        raise ValueError(
+            f"Needs the parts of a simulated embedding (obsm {missing} missing); simulate it with "
+            "`ms.sim.simulate_dataset`, or pass `use_rep` and `quality_types=['bio']` for real data."
+        )
+    x_bio, x_batch = np.asarray(adata.obsm["X_bio"]), np.asarray(adata.obsm["X_batch"])
+    return x_bio, x_batch, np.asarray(adata.obsm["X_emb"]) - x_bio - x_batch
+
+
+def _shuffle_rows(X: np.ndarray, fraction: float, seed: int | None) -> np.ndarray:
+    """Give a fraction of rows the position of another row of that fraction (nested in ``fraction``)."""
+    if not 0 <= fraction <= 1:
+        raise ValueError(f"`fraction` must be in [0, 1], got {fraction}.")
+    rng = np.random.default_rng(seed)
+    idx = rng.permutation(len(X))[: int(round(fraction * len(X)))]
+    out = np.array(X, copy=True)
+    out[idx] = X[rng.permutation(idx)]
+    return out
+
+
+def partial_shuffle(adata: AnnData, fraction: float, use_rep: str | None = "X_emb", seed: int | None = 0) -> np.ndarray:
+    """Shuffle the positions of a fraction of cells, removing their biological signal.
+
+    A graded version of the negative control :func:`~metricscape.controls.shuffle_integration`:
+    ``fraction=0`` keeps the embedding and ``fraction=1`` shuffles every cell. A shuffled cell takes the
+    position of another shuffled cell, so it no longer sits with its own cell type, while the batch
+    composition of each position is left unchanged. For a fixed ``seed``, the cells shuffled at a small
+    fraction are also shuffled at every larger fraction. Applied to an embedding without batch effect
+    (``batch_removal=1``), this degrades bio-conservation only.
+
+    Parameters
+    ----------
+    adata
+        Annotated data matrix.
+    fraction
+        Fraction of cells whose positions are shuffled among each other.
+    use_rep
+        Embedding in ``adata.obsm`` to start from (``None`` uses ``adata.X``).
+    seed
+        Random seed.
+
+    Returns
+    -------
+    Cells x dims embedding.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> import metricscape as ms
+    >>> adata = ms.sim.simulate_dataset(n_cells=500)
+    >>> bool(np.allclose(ms.sim.partial_shuffle(adata, 0), adata.obsm["X_emb"]))
+    True
+
+    A quarter of the cells is moved to positions of other cells:
+
+    >>> moved = ~np.isclose(ms.sim.partial_shuffle(adata, 0.25), adata.obsm["X_emb"]).all(axis=1)
+    >>> round(float(moved.mean()), 2)
+    0.25
+    """
+    X = adata.X if use_rep is None else adata.obsm[use_rep]
+    return _shuffle_rows(np.asarray(X), fraction, seed)
+
+
 def control_methods(
     batch_key: str = "batch", label_key: str = "cell_type", layer: str | None = None, n_comps: int = 50
 ) -> dict[str, Callable[[AnnData], Any]]:
@@ -519,6 +590,8 @@ def evaluate_datasets(
         Mapping dataset id -> annotated data matrix.
     metrics
         Mapping metric id -> ``f(adata, use_rep) -> float`` (e.g. wrappers of ``scib-metrics``).
+        ``adata.obsm[use_rep]`` can be sparse (the one-hot embedding of ``embed_cell_types``); densify it in
+        the metric if its library needs dense input, as :func:`scanpy.pp.neighbors` currently does.
     methods
         Mapping method id -> ``f(adata) -> embedding`` (dense or sparse). Defaults to
         :func:`~metricscape.sim.control_methods` (where ``no_integration`` is the unintegrated
@@ -648,6 +721,188 @@ def evaluate_space(
     2      sim_2            1.0  embedding          0.50
     """
     return evaluate_datasets(simulate_space(space, simulate, seed), metrics, methods)
+
+
+def graded_integrations(
+    levels: Sequence[float] = (0.0, 0.25, 0.5, 0.75, 1.0),
+    quality_types: Sequence[str] = ("batch", "bio"),
+    use_rep: str | None = None,
+    seed: int | None = 0,
+) -> pd.DataFrame:
+    """Integrations of known quality, degraded in batch correction or in bio-conservation only.
+
+    Real integration methods differ in both aspects at once, and their true quality is unknown. These
+    method surrogates vary one aspect in controlled steps, so that a metric's response can be compared
+    with the truth. They start from an *unintegrated* dataset of :func:`~metricscape.sim.simulate_dataset`
+    (``bio_signal=1, batch_removal=0``) and rebuild its embedding from the parts stored in ``obsm``
+    (``X_bio``, ``X_batch`` and the noise ``X_emb - X_bio - X_batch``). Each quality level ``q``
+    (0 = worst, 1 = perfect) of a quality type is one method:
+
+    - ``batch``: ``X_bio + (1 - q) * X_batch + noise``, i.e. a fraction ``q`` of the batch effect is removed
+      while the cell types stay intact. This is the embedding ``simulate_dataset(bio_signal=1,
+      batch_removal=q)`` gives with the same seed.
+    - ``bio``: :func:`~metricscape.sim.partial_shuffle` of a fraction ``1 - q`` of the cells of the
+      batch-free embedding ``X_bio + noise`` (or of ``obsm[use_rep]``), i.e. batches stay perfectly removed
+      while a growing share of cells loses its biological neighbours.
+
+    A batch-correction metric should rise along ``batch`` and stay flat along ``bio``, and vice versa for a
+    bio-conservation metric (see :func:`~metricscape.tl.quality_response` and
+    :func:`~metricscape.tl.metric_validity`).
+
+    Parameters
+    ----------
+    levels
+        Quality levels in ``[0, 1]``.
+    quality_types
+        Quality types to degrade, a subset of ``("batch", "bio")``.
+    use_rep
+        Embedding the ``bio`` methods start from: ``None`` for the batch-free simulated embedding, or a key of
+        ``adata.obsm`` holding a good integration of real data.
+    seed
+        Random seed of :func:`~metricscape.sim.partial_shuffle`.
+
+    Returns
+    -------
+    Table indexed by ``method_id`` (``"<quality_type>_quality_<level>"``) with ``quality_type``,
+    ``true_quality`` and the ``method`` callable ``f(adata) -> embedding``.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> import metricscape as ms
+    >>> methods = ms.sim.graded_integrations(levels=(0, 0.5, 1))
+    >>> methods[["quality_type", "true_quality"]]
+                      quality_type  true_quality
+    method_id
+    batch_quality_0          batch           0.0
+    batch_quality_0.5        batch           0.5
+    batch_quality_1          batch           1.0
+    bio_quality_0              bio           0.0
+    bio_quality_0.5            bio           0.5
+    bio_quality_1              bio           1.0
+
+    Graded batch correction gives the embedding simulated with that ``batch_removal``:
+
+    >>> adata = ms.sim.simulate_dataset(batch_removal=0, n_cells=500)
+    >>> half = methods.loc["batch_quality_0.5", "method"](adata)
+    >>> expected = ms.sim.simulate_dataset(batch_removal=0.5, n_cells=500).obsm["X_emb"]
+    >>> bool(np.allclose(half, expected, atol=1e-5))
+    True
+    """
+
+    def batch(q: float) -> Callable[[AnnData], np.ndarray]:
+        def run(adata: AnnData) -> np.ndarray:
+            x_bio, x_batch, noise = _simulated_parts(adata)
+            return (x_bio + (1 - q) * x_batch + noise).astype(np.float32)
+
+        return run
+
+    def bio(q: float) -> Callable[[AnnData], np.ndarray]:
+        def run(adata: AnnData) -> np.ndarray:
+            if use_rep is None:
+                x_bio, _, noise = _simulated_parts(adata)
+                start = x_bio + noise
+            else:
+                start = np.asarray(adata.obsm[use_rep])
+            return _shuffle_rows(start, 1 - q, seed)
+
+        return run
+
+    surrogates: dict[str, Callable[[float], Callable[[AnnData], np.ndarray]]] = {"batch": batch, "bio": bio}
+    unknown = set(quality_types) - set(surrogates)
+    if unknown:
+        raise ValueError(f"Unknown quality types: {sorted(unknown)}")
+    rows = [
+        {
+            "method_id": f"{qtype}_quality_{q:g}",
+            "quality_type": qtype,
+            "true_quality": float(q),
+            "method": surrogates[qtype](q),
+        }
+        for qtype in quality_types
+        for q in levels
+    ]
+    return pd.DataFrame(rows).set_index("method_id")
+
+
+def _check_graded_input(datasets: Mapping[str, AnnData], quality_types: Sequence[str], use_rep: str | None) -> None:
+    """Graded integrations need unintegrated simulated data, except ``bio`` from a given ``use_rep``."""
+    needs_parts = "batch" in quality_types or ("bio" in quality_types and use_rep is None)
+    if not needs_parts:
+        return
+    for dataset_id, adata in datasets.items():
+        try:
+            _simulated_parts(adata)
+        except ValueError as err:
+            raise ValueError(f"Dataset {dataset_id!r}: {err}") from None
+        params = adata.uns.get("sim_params", {})
+        if params.get("bio_signal", 1) != 1 or params.get("batch_removal", 0) != 0:
+            raise ValueError(
+                f"Dataset {dataset_id!r} is simulated with bio_signal={params['bio_signal']}, "
+                f"batch_removal={params['batch_removal']}; graded integrations start from unintegrated data "
+                "(bio_signal=1, batch_removal=0), otherwise their true quality is not the nominal level."
+            )
+
+
+def evaluate_graded_integrations(
+    datasets: Mapping[str, AnnData],
+    metrics: Mapping[str, Callable[[AnnData, str], float]],
+    levels: Sequence[float] = (0.0, 0.25, 0.5, 0.75, 1.0),
+    quality_types: Sequence[str] = ("batch", "bio"),
+    use_rep: str | None = None,
+    seed: int | None = 0,
+) -> pd.DataFrame:
+    """Score the :func:`~metricscape.sim.graded_integrations` on each dataset.
+
+    The result is the input of :func:`~metricscape.tl.quality_response` and of the ``graded`` checks of
+    :func:`~metricscape.tl.metric_validity`.
+
+    Parameters
+    ----------
+    datasets
+        Mapping dataset id -> annotated data matrix, simulated unintegrated with
+        ``simulate_dataset(batch_removal=0)`` (e.g. via :func:`~metricscape.sim.simulate_space`) and optionally
+        perturbed (e.g. :func:`~metricscape.sim.subsample_batches`). For real data, use
+        ``quality_types=["bio"]`` with a good integration as ``use_rep``.
+    metrics
+        Mapping metric id -> ``f(adata, use_rep) -> float``.
+    levels, quality_types, use_rep, seed
+        See :func:`~metricscape.sim.graded_integrations`.
+
+    Returns
+    -------
+    Long score table (see :func:`~metricscape.sim.evaluate_datasets`) with ``quality_type`` and
+    ``true_quality`` columns.
+
+    Examples
+    --------
+    A toy metric measuring the fraction of the batch effect removed, i.e. a perfect batch-correction metric:
+
+    >>> import numpy as np
+    >>> import metricscape as ms
+    >>> def removed(adata, use_rep):
+    ...     batch_free = adata.obsm["X_emb"] - adata.obsm["X_batch"]
+    ...     residual = adata.obsm[use_rep] - batch_free
+    ...     return 1 - min(1.0, np.linalg.norm(residual) / np.linalg.norm(adata.obsm["X_batch"]))
+    >>> space = ms.sim.SearchSpace({"n_batches": (2, 4)}).grid(2).assign(batch_removal=0, n_cells=500)
+    >>> datasets = ms.sim.simulate_space(space)
+    >>> graded = ms.sim.evaluate_graded_integrations(
+    ...     datasets, {"removed": removed}, levels=(0, 0.5, 1), quality_types=["batch"]
+    ... )
+    >>> graded[["dataset_id", "method_id", "true_quality", "metric_value"]].round(2)
+      dataset_id          method_id  true_quality  metric_value
+    0      sim_0    batch_quality_0           0.0           0.0
+    1      sim_0  batch_quality_0.5           0.5           0.5
+    2      sim_0    batch_quality_1           1.0           1.0
+    3      sim_1    batch_quality_0           0.0           0.0
+    4      sim_1  batch_quality_0.5           0.5           0.5
+    5      sim_1    batch_quality_1           1.0           1.0
+    """
+    _check_graded_input(datasets, quality_types, use_rep)
+    methods = graded_integrations(levels, quality_types, use_rep, seed)
+    scores = evaluate_datasets(datasets, metrics, {str(k): fn for k, fn in methods["method"].items()})
+    quality = methods[["quality_type", "true_quality"]]
+    return scores.merge(quality, left_on="method_id", right_index=True, how="left")
 
 
 # --- perturbations of real datasets ----------------------------------------------------------

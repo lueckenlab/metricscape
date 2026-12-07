@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 import pandas as pd
 
 from . import pl, pp, tl
@@ -128,6 +130,22 @@ class MetricExplorer:
     def control_separation(self) -> pd.Series:
         """Positive-vs-negative control separation per metric (see :func:`metricscape.tl.control_separation`)."""
         return tl.control_separation(self.data)
+
+    def metric_validity(
+        self, covariates: str | Iterable[str] = (), graded: pd.DataFrame | None = None, **kwargs
+    ) -> pd.DataFrame:
+        """Check whether each metric measures what it claims to measure (see :func:`metricscape.tl.metric_validity`).
+
+        Parameters
+        ----------
+        covariates
+            Dataset properties (columns of ``MetricExplorer.data``) the metrics should not depend on.
+        graded
+            Scores of graded integrations with known quality
+            (see :func:`metricscape.sim.evaluate_graded_integrations`).
+        """
+        covariates = [covariates] if isinstance(covariates, str) else list(covariates)
+        return tl.metric_validity(self.data, covariates, graded=graded, **kwargs)
 
     def plot_controls(self, covariate: str, metrics: list[str] | None = None, **kwargs):
         """Metric vs covariate coloured by control role (see :func:`metricscape.pl.control_scatter`)."""

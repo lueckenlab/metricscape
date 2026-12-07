@@ -18,6 +18,10 @@ A *search space* is a set of points (datasets) described by covariates such as b
 - `tl.control_separation` / `tl.control_ordering` – does a metric rank positive controls above negative controls?
 - `tl.metric_correlation` / `tl.rank_agreement` / `tl.metric_feature_correlation` – redundancy and confounding.
 - `pp.scale_by_controls` – rescale scores to the per-dataset control range before comparing datasets.
+- `tl.metric_validity` – does a metric measure what it claims to? Combines control separation and control drift
+  with the metric's response to *graded integrations* of known quality (`sim.evaluate_graded_integrations`), which
+  degrade either batch correction or bio-conservation in controlled steps, into a pass/fail per metric.
+  See [Validating metrics](https://metricscape.readthedocs.io/page/metric_validity.html).
 
 Scores are long-format tables; input data are [AnnData](https://anndata.readthedocs.io) objects.
 Search spaces can be built in three ways:
@@ -58,6 +62,15 @@ ms.controls.run_controls(adata, batch_key="batch", label_key="cell_type", layer=
 datasets = {f"imbalance_{x}": ms.sim.subsample_batches(adata, imbalance=x) for x in (0.0, 0.3, 0.6)}
 perturbed = ms.sim.evaluate_datasets(datasets, {"ilisi": my_ilisi}, features=True)
 ms.MetricExplorer(perturbed).control_drift("batch_imbalance")
+
+# metric validity: controls, control drift and graded integrations of known quality,
+# starting from unintegrated simulated data (batch_removal=0)
+unintegrated = ms.sim.simulate_dataset(n_cells=2000, n_batches=4, batch_removal=0)
+datasets = {f"imbalance_{x}": ms.sim.subsample_batches(unintegrated, imbalance=x) for x in (0, 0.2, 0.4, 0.6)}
+graded = ms.sim.evaluate_graded_integrations(datasets, {"ilisi": my_ilisi, "ari": my_ari})
+scores = ms.sim.evaluate_datasets(datasets, {"ilisi": my_ilisi, "ari": my_ari}, features=True)
+validity = ms.MetricExplorer(scores).metric_validity(["batch_imbalance_gini"], graded=graded)
+ms.pl.metric_validity(validity)
 ```
 
 ## Getting started
