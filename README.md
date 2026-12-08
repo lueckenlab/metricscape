@@ -19,7 +19,7 @@ A _search space_ is a set of points (datasets) described by covariates such as b
 - `tl.metric_correlation` / `tl.rank_agreement` / `tl.metric_feature_correlation` – redundancy and confounding.
 - `pp.scale_by_controls` – rescale scores to the per-dataset control range before comparing datasets.
 - `tl.metric_validity` – does a metric measure what it claims to? Combines control separation and control drift
-  with the metric's response to *graded integrations* of known quality (`sim.evaluate_graded_integrations`), which
+  with the metric's response to _graded integrations_ of known quality (`sim.evaluate_graded_integrations`), which
   degrade either batch correction or bio-conservation in controlled steps, into a pass/fail per metric.
   See [Validating metrics](https://metricscape.readthedocs.io/page/metric_validity.html).
 
