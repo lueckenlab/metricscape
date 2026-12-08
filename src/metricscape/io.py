@@ -201,7 +201,7 @@ def read_anndata(file: str | Path, **kwargs):
     The loaded :class:`~anndata.AnnData`.
     """
     try:
-        from scatlastb_utils.io import read_anndata as _read
+        from scatlastb_utils.io import read_anndata as _read  # type: ignore[import-not-found]
     except ImportError:
         import anndata as ad
 

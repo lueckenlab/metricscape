@@ -9,7 +9,7 @@ how to read them, and each function's notes for what applies to it specifically.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import pandas as pd
@@ -136,7 +136,7 @@ def graph_coverage(adata: AnnData, graph_key: str = GRAPH_KEY) -> dict[str, floa
     ``mean_degree`` is the average number of neighbours per cell, typically close to the ``n_neighbors`` the
     graph was built with. A value far below that also points to a sliced graph.
     """
-    graph = adata.obsp[graph_key]
+    graph = cast(Any, adata.obsp[graph_key])
     degree = np.asarray(graph.sum(axis=1)).ravel()
     n_edges = np.asarray((graph > 0).sum(axis=1)).ravel()
     isolated = int((degree == 0).sum())
