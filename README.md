@@ -9,12 +9,12 @@
 A package for **exploratory analysis of benchmark metrics over a real or simulated search space**,
 generalising the analyses from the `ba_interpretable_opsca` thesis notebooks (OpenProblems batch integration).
 
-A *search space* is a set of points (datasets) described by covariates such as batch imbalance. It can be real
+A _search space_ is a set of points (datasets) described by covariates such as batch imbalance. It can be real
 (dataset metadata, `pp.dataset_features`) or simulated (`metricscape.sim`). Over it you can ask:
 
 - `tl.metric_response` / `tl.pooled_response` / `tl.mixed_response` – does a metric drift with a covariate? Per-method
   fits report FDR, the R²/p-value criteria of the thesis and Cook's distance to flag single-dataset trends.
-- `tl.control_drift` – does a metric drift for *controls*, whose quality is fixed? Then the drift is a metric artefact.
+- `tl.control_drift` – does a metric drift for _controls_, whose quality is fixed? Then the drift is a metric artefact.
 - `tl.control_separation` / `tl.control_ordering` – does a metric rank positive controls above negative controls?
 - `tl.metric_correlation` / `tl.rank_agreement` / `tl.metric_feature_correlation` – redundancy and confounding.
 - `pp.scale_by_controls` – rescale scores to the per-dataset control range before comparing datasets.
