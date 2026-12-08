@@ -30,14 +30,14 @@ dependencies = [
   "pyyaml",
   "scanpy",
   "scipy",
-  "umap-learn<0.6",
   # for debug logging (referenced from the issue template)
   "session-info2",
+  "umap-learn<0.6",
 ]
-optional-dependencies.stats = [ "statsmodels" ]
 # Optimised zarr/dask readers and shared metric implementations; metricscape.io.read_anndata falls back
 # to plain anndata readers without it.
 optional-dependencies.scatlastb = [ "scatlastb-utils" ]
+optional-dependencies.stats = [ "statsmodels" ]
 # https://docs.pypi.org/project_metadata/#project-urls
 urls.Documentation = "https://metricscape.readthedocs.io/"
 urls.Homepage = "https://github.com/lueckenlab/metricscape"

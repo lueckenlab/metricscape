@@ -23,7 +23,7 @@ holds the draws and their scores and both analyses read from the same cache. The
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import numpy as np
 import pandas as pd
@@ -76,6 +76,10 @@ def _association_rows(
 
 def _labels(adata: AnnData, key: str | None) -> np.ndarray | None:
     return None if key is None else np.asarray(adata.obs[key].astype(str).values)
+
+
+def _covariate(adata: AnnData, key: str) -> np.ndarray:
+    return np.asarray(adata.obs[key].astype(str).values)
 
 
 class GeneSetEvaluation:
@@ -148,7 +152,7 @@ class GeneSetEvaluation:
         self.ctrl_size = ctrl_size
         self.score_kwargs = dict(score_kwargs or {})
         self.n_bins = n_bins
-        self.seed = int(np.random.SeedSequence(seed).entropy)
+        self.seed = int(cast(int, np.random.SeedSequence(seed).entropy))
         resolved = {name: match_genes(adata, list(genes), fuzzy=fuzzy) for name, genes in (gene_sets or {}).items()}
         self.resolved: dict[str, list[str]] = {name: genes for name, genes in resolved.items() if genes}
         self._profile: pd.DataFrame | None = None
@@ -253,7 +257,7 @@ class GeneSetEvaluation:
         self,
         covariate_key: str,
         partition_key: str | None = None,
-        statistics: Sequence[Literal["nmi", "auc", "r2"]] = tuple(ASSOCIATION_STATISTICS),
+        statistics: Sequence[str] = tuple(ASSOCIATION_STATISTICS),
         n_random: int = 20,
         n_bins: int = 10,
         n_permutations: int = 20,
@@ -300,7 +304,7 @@ class GeneSetEvaluation:
         once per distinct gene-set size and shared by all sets of that size. See :doc:`/metrics` for the two
         reference points and for when a high value is desirable.
         """
-        labels = _labels(self.adata, covariate_key)
+        labels = _covariate(self.adata, covariate_key)
         partition = _labels(self.adata, partition_key)
         kwargs = {
             "n_bins": n_bins,
@@ -509,7 +513,7 @@ def covariate_association(
     partition_key: str | None = None,
     score_keys: Sequence[str] | None = None,
     gene_sets: Mapping[str, Sequence[str]] | None = None,
-    statistics: Sequence[Literal["nmi", "auc", "r2"]] = tuple(ASSOCIATION_STATISTICS),
+    statistics: Sequence[str] = tuple(ASSOCIATION_STATISTICS),
     n_bins: int = 10,
     n_permutations: int = 20,
     min_cells: int = 20,
@@ -570,12 +574,12 @@ def covariate_association(
     if score_keys is None and gene_sets is None:
         score_keys = [k for k in adata.obs.columns if str(k).startswith(prefix)]
     elif score_keys is None:
-        score_keys = [f"{prefix}{name}" for name in gene_sets]
+        score_keys = [f"{prefix}{name}" for name in cast(Mapping[str, Sequence[str]], gene_sets)]
     missing = [k for k in score_keys if k not in adata.obs.columns]
     if missing:
         raise KeyError(f"Score columns not found in adata.obs: {missing}. Run metricscape.genesets.score_gene_sets.")
 
-    labels = _labels(adata, covariate_key)
+    labels = _covariate(adata, covariate_key)
     partition = _labels(adata, partition_key)
     kwargs = {
         "n_bins": n_bins,

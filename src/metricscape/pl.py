@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Literal
+from typing import Any, Literal
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -360,7 +360,9 @@ def covariate_association(df: pd.DataFrame, statistic: str = "nmi", ax=None, pal
 
     has_controls = (sub["kind"] == "control").any()
     queries = sub[sub["kind"] == "query"]
-    controls = sub[sub["kind"] == "control"].groupby("n_genes")["value"].agg(["mean", "std"]) if has_controls else None
+    controls: Any = (
+        sub[sub["kind"] == "control"].groupby("n_genes")["value"].agg(["mean", "std"]) if has_controls else None
+    )
 
     queries = queries.sort_values("value")
     from .metrics import ASSOCIATION_STATISTICS

@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from itertools import combinations
 from math import comb
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import pandas as pd
@@ -46,13 +46,14 @@ def expression_profile(adata: AnnData, layer: str | None = None, n_bins: int = 2
     """
     from scipy import sparse
 
-    matrix = adata.X if layer is None else adata.layers[layer]
+    matrix: Any = adata.X if layer is None else adata.layers[layer]
     if hasattr(matrix, "compute"):  # dask
         matrix = matrix.compute()
 
     if sparse.issparse(matrix):
-        mean = np.asarray(matrix.mean(axis=0)).ravel()
-        detection = np.asarray((matrix > 0).mean(axis=0)).ravel()
+        sp = cast(Any, matrix)
+        mean = np.asarray(sp.mean(axis=0)).ravel()
+        detection = np.asarray((sp > 0).mean(axis=0)).ravel()
     else:
         matrix = np.asarray(matrix)
         mean = matrix.mean(axis=0)

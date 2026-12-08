@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import numpy as np
 
@@ -158,12 +158,13 @@ def score_values(
             warnings.warn(f"score_genes failed for a draw of {len(genes)} genes: {err}", RuntimeWarning, stacklevel=2)
             return np.full(adata.n_obs, np.nan)
         finally:
-            if _TMP_SCORE in adata.obs:
-                del adata.obs[_TMP_SCORE]
+            obs = cast(Any, adata.obs)
+            if _TMP_SCORE in obs:
+                del obs[_TMP_SCORE]
 
-    matrix = adata[:, list(genes)].X if layer is None else adata[:, list(genes)].layers[layer]
+    matrix: Any = adata[:, list(genes)].X if layer is None else adata[:, list(genes)].layers[layer]
     if hasattr(matrix, "compute"):
         matrix = matrix.compute()
     if sparse.issparse(matrix):
-        return np.asarray(matrix.mean(axis=1)).ravel()
+        return np.asarray(cast(Any, matrix).mean(axis=1)).ravel()
     return np.asarray(matrix).mean(axis=1)
