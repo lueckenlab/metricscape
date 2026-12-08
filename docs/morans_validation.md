@@ -9,7 +9,7 @@ measure can be trusted, and which function answers each step. It has to establis
    study-specific scores smooth and still score well.
 3. **The differences it reports exceed its own run-to-run noise.**
 
-Correlating Moran's I with label-based bio-conservation metrics is deliberately *not* part of the plan.
+Correlating Moran's I with label-based bio-conservation metrics is deliberately _not_ part of the plan.
 That would treat the label-based score as the standard the label-free one must approximate: high
 correlation makes it a redundant proxy, low correlation gives no way to say which is right.
 
@@ -18,14 +18,14 @@ correlation makes it a redundant proxy, low correlation gives no way to say whic
 The floor comes first. No absolute Moran's I is interpretable until you know what arbitrary genes reach on
 the same graph at the same set size.
 
-| Step | Question | Function | Needs |
-| --- | --- | --- | --- |
-| 1. Floor | What value counts as no structure, at this set size? | {meth}`~metricscape.genesets.GeneSetEvaluation.size_matched_floor`, {func}`~metricscape.genesets.floor_gap` | expression, one graph |
-| 2. Batch information | Is the score batch-associated *before* any integration? | {meth}`~metricscape.genesets.GeneSetEvaluation.covariate_association` | expression, batch, a fixed partition |
-| 3. Graph comparison | Does the value survive removal of batch structure from the graph? | {meth}`~metricscape.genesets.GeneSetEvaluation.compare_graphs` | unintegrated and integrated graphs |
-| 4. Within batches | Is the structure present inside every batch? | {func}`~metricscape.metrics.morans_i_by_group` | scores, batch, embedding |
-| 5. Gene-set sensitivity | Does changing the gene set change the model ranking? | {func}`~metricscape.tl.rank_agreement` | per-model score table |
-| 6. Stability | Do differences exceed run-to-run noise? | {func}`~metricscape.tl.replicate_spread` | replicate runs |
+| Step                    | Question                                                          | Function                                                                                                    | Needs                                |
+| ----------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| 1. Floor                | What value counts as no structure, at this set size?              | {meth}`~metricscape.genesets.GeneSetEvaluation.size_matched_floor`, {func}`~metricscape.genesets.floor_gap` | expression, one graph                |
+| 2. Batch information    | Is the score batch-associated _before_ any integration?           | {meth}`~metricscape.genesets.GeneSetEvaluation.covariate_association`                                       | expression, batch, a fixed partition |
+| 3. Graph comparison     | Does the value survive removal of batch structure from the graph? | {meth}`~metricscape.genesets.GeneSetEvaluation.compare_graphs`                                              | unintegrated and integrated graphs   |
+| 4. Within batches       | Is the structure present inside every batch?                      | {func}`~metricscape.metrics.morans_i_by_group`                                                              | scores, batch, embedding             |
+| 5. Gene-set sensitivity | Does changing the gene set change the model ranking?              | {func}`~metricscape.tl.rank_agreement`                                                                      | per-model score table                |
+| 6. Stability            | Do differences exceed run-to-run noise?                           | {func}`~metricscape.tl.replicate_spread`                                                                    | replicate runs                       |
 
 Steps 1 and 2 are properties of the gene set and the atlas; they need no integration model. Steps 3 to 6
 use the benchmark's per-model output.
@@ -59,8 +59,8 @@ with batch by design (see [Interpreting metrics](metrics.md)).
 
 ### 3. Graph comparison
 
-Compute each set's Moran's I on the unintegrated and the integrated graph, each against the floor *on that
-graph*. Scores do not depend on the graph, so the gene sets and controls are scored once and every further
+Compute each set's Moran's I on the unintegrated and the integrated graph, each against the floor _on that
+graph_. Scores do not depend on the graph, so the gene sets and controls are scored once and every further
 graph costs only the Moran's I computation, which makes it affordable to run on every model of a
 benchmark.
 
@@ -106,15 +106,15 @@ stable as a good one.
 
 Typical objections, and the analyses that answer them:
 
-| Request | Answered by | New compute |
-| --- | --- | --- |
-| Do the contested gene sets enter the aggregate at all? | Check the score table first; if the figure was misread, say so | none |
-| Ranking without the Moran's I terms | {func}`~metricscape.tl.leave_out_ranking` over all bio-conservation metrics, with the benchmark's own weighting as `aggregate` | none |
-| Study mixing in high-scoring gene sets | {func}`~metricscape.genesets.top_cluster_composition` on the existing clusters | none |
-| Why doublet, RBC or platelet sets count as biology | Steps 1 and 2 | one scoring pass |
-| kNN parameters | A Methods sentence: number of neighbours, distance, representation and dimensionality, connectivities or binary kNN, row standardisation, and whether the same graph serves all graph metrics | none |
+| Request                                                | Answered by                                                                                                                                                                                   | New compute      |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| Do the contested gene sets enter the aggregate at all? | Check the score table first; if the figure was misread, say so                                                                                                                                | none             |
+| Ranking without the Moran's I terms                    | {func}`~metricscape.tl.leave_out_ranking` over all bio-conservation metrics, with the benchmark's own weighting as `aggregate`                                                                | none             |
+| Study mixing in high-scoring gene sets                 | {func}`~metricscape.genesets.top_cluster_composition` on the existing clusters                                                                                                                | none             |
+| Why doublet, RBC or platelet sets count as biology     | Steps 1 and 2                                                                                                                                                                                 | one scoring pass |
+| kNN parameters                                         | A Methods sentence: number of neighbours, distance, representation and dimensionality, connectivities or binary kNN, row standardisation, and whether the same graph serves all graph metrics | none             |
 
-Frame the leave-out analysis as robustness of the ranking to *any* metric, not as a referendum on Moran's I.
+Frame the leave-out analysis as robustness of the ranking to _any_ metric, not as a referendum on Moran's I.
 Both outcomes help: a stable ranking makes the objection moot, a changed ranking shows the terms add
 information the others do not.
 
@@ -158,7 +158,7 @@ Each of these was tested before being dropped. The numbers come from simulated d
 **Correlation with label-based bio-conservation.** Rejected on principle, as above.
 
 **Contrasting "biological" and "technical" gene sets.** Doublets, ambient-high, stressed and platelet cells
-are real cell states that a good embedding *should* separate, so a high value for a technical set fits
+are real cell states that a good embedding _should_ separate, so a high value for a technical set fits
 both the failure mode and correct behaviour. The contrast has no clean sign.
 
 **Slicing the graph by batch.** In a well-mixed embedding about 5 % of edge weight survived, 26–42 % of
@@ -182,7 +182,7 @@ between batches gave R² 0.017 and AUC 0.549, indistinguishable from nothing, wh
 
 **Technical batch effect versus biology between studies.** Conditioning on a partition removes
 composition differences, but no statistic computed from batch labels can tell a technical artefact from
-donors, disease states or sites that genuinely differ between studies. The result is batch-*associated*
+donors, disease states or sites that genuinely differ between studies. The result is batch-_associated_
 information.
 
 **Large gene sets.** As a set grows its score converges on the generic expression axis, so the floor rises
