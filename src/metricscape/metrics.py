@@ -149,6 +149,91 @@ def graph_coverage(adata: AnnData, graph_key: str = GRAPH_KEY) -> dict[str, floa
     }
 
 
+def morans_i_by_group(
+    adata: AnnData,
+    keys: str | Sequence[str],
+    groupby: str,
+    rebuild: bool = True,
+    use_rep: str = "X_pca",
+    n_neighbors: int = 15,
+    graph_key: str = GRAPH_KEY,
+    min_cells: int = 50,
+    clip_negative: bool = True,
+) -> pd.DataFrame:
+    """Moran's I computed separately within each group of cells, e.g. within every batch.
+
+    Parameters
+    ----------
+    adata
+        Annotated data matrix with the values in ``obs`` and either an embedding in ``obsm[use_rep]`` or a
+        neighbour graph in ``obsp[graph_key]``.
+    keys
+        One or more ``obs`` columns to score, e.g. gene-set scores.
+    groupby
+        ``obs`` column defining the groups.
+    rebuild
+        ``True`` builds a fresh neighbour graph on each group's cells from ``use_rep``. ``False`` slices the
+        existing graph to the group, which is safe only when groups occupy separate neighbourhoods.
+    use_rep, n_neighbors
+        Embedding and neighbour count for the rebuilt graphs; use the settings of the original graph.
+    graph_key
+        ``obsp`` key of the graph to slice when ``rebuild=False``.
+    min_cells
+        Groups with fewer cells are skipped.
+    clip_negative
+        See :func:`morans_i`.
+
+    Returns
+    -------
+    Long table with columns ``key``, ``group``, ``n_cells``, ``value``, ``frac_isolated`` and
+    ``edge_weight_retained`` (``nan`` for rebuilt graphs).
+
+    Notes
+    -----
+    **Why rebuild.** Slicing a graph by batch keeps only the edges inside the batch. In a well-mixed
+    embedding most edges cross batches, so slicing leaves cells without neighbours and Moran's I degenerates,
+    even above 1. Slicing by cell type is usually safe, because cell types occupy their own neighbourhoods;
+    check ``frac_isolated`` (should be 0) and ``edge_weight_retained`` before trusting a sliced value.
+
+    **Reading.** Each value is Moran's I on that group alone, with that group's own mean and variance, so a
+    score that only separates groups — a pure batch offset — has no within-group structure to show. A value
+    close to the whole-dataset value in every group means the structure is present within each of them; a
+    value that collapses in some groups means it is carried by differences between groups. Values within a
+    group are read against the same floor as any Moran's I, and small groups give noisier values.
+    """
+    import scanpy as sc
+
+    keys = [keys] if isinstance(keys, str) else list(keys)
+    labels = adata.obs[groupby].astype(str).to_numpy()
+    rows = []
+    for group in pd.unique(labels):
+        mask = labels == group
+        if mask.sum() < min_cells:
+            continue
+        sub = adata[mask].copy()
+        retained = float("nan")
+        if rebuild:
+            sc.pp.neighbors(sub, n_neighbors=n_neighbors, use_rep=use_rep, key_added="_by_group")
+            key = "_by_group_connectivities"
+        else:
+            key = graph_key
+            total = float(cast(Any, adata.obsp[graph_key])[mask].sum())
+            retained = float(cast(Any, sub.obsp[graph_key]).sum() / total) if total else float("nan")
+        coverage = graph_coverage(sub, key)
+        for value_key in keys:
+            rows.append(
+                {
+                    "key": value_key,
+                    "group": group,
+                    "n_cells": int(mask.sum()),
+                    "value": morans_i(sub, value_key, graph_key=key, clip_negative=clip_negative),
+                    "frac_isolated": coverage["frac_isolated"],
+                    "edge_weight_retained": retained,
+                }
+            )
+    return pd.DataFrame(rows)
+
+
 #: Graph metric callables available to the gene-set analyses, keyed by name.
 #:
 #: Each entry takes ``(adata, values, **kwargs)`` and returns a float. Further scAtlasTb measures

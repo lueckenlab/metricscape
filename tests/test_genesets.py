@@ -91,3 +91,29 @@ def test_score_gene_sets_ignores_raw_by_default(tiny):
     from_raw = tiny.obs["gene_score:s"].to_numpy()
 
     assert np.abs(from_x).max() < np.abs(from_raw).max() / 10
+
+
+def test_top_cluster_composition_counts_contributing_batches():
+    import anndata as ad
+    import pandas as pd
+
+    obs = pd.DataFrame(
+        {
+            "cluster": ["a"] * 60 + ["b"] * 60 + ["tiny"] * 5,
+            "batch": ["s1", "s2", "s3"] * 20 + ["s1"] * 59 + ["s2"] + ["s3"] * 5,
+        }
+    )
+    adata = ad.AnnData(np.zeros((125, 1)), obs=obs)
+    adata.obs["gene_score:mixed"] = np.r_[np.ones(60), np.zeros(60), np.full(5, 9.0)]
+    adata.obs["gene_score:one_study"] = np.r_[np.zeros(60), np.ones(60), np.zeros(5)]
+    out = ms.genesets.top_cluster_composition(adata, "cluster", "batch", n_top=2, min_fraction=0.05)
+    top = out[out["rank"] == 1].set_index("gene_set")
+    assert top.loc["mixed", "cluster"] == "a", "clusters below min_cells are not ranked"
+    assert top.loc["mixed", "n_batches"] == 3
+    assert top.loc["mixed", "effective_n_batches"] == pytest.approx(3.0)
+    assert top.loc["one_study", "n_batches"] == 1, "one cell of s2 is below min_fraction"
+    assert 1.0 < top.loc["one_study", "effective_n_batches"] < 1.2
+    assert (out["n_batches_total"] == 3).all()
+    assert len(out) == 4
+    with pytest.raises(KeyError, match="not found"):
+        ms.genesets.top_cluster_composition(adata, "cluster", "batch", score_keys=["missing"])

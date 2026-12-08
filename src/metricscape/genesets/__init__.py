@@ -9,6 +9,7 @@ the expensive control draws between the covariate-association and size-matched-f
 """
 
 from . import _evaluation, _scoring
+from ._composition import top_cluster_composition
 from ._evaluation import (
     GeneSetEvaluation,
     covariate_association,
@@ -43,4 +44,5 @@ __all__ = [
     "score_gene_sets",
     "score_values",
     "size_matched_floor",
+    "top_cluster_composition",
 ]

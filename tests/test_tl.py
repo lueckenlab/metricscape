@@ -190,3 +190,36 @@ def test_feature_tools():
 def test_coverage(long_table):
     cov = ms.tl.coverage(long_table.iloc[:-1])
     assert cov.loc["ari", "m3"] == 2 and cov.loc["ilisi", "m3"] == 1
+
+
+def test_leave_out_ranking(long_table):
+    out = ms.tl.leave_out_ranking(long_table)
+    assert set(out["removed"]) == {"ari", "ilisi"}
+    assert (out["n_metrics"] == 1).all()
+    by_removed = out[out["dataset_id"] == "d1"].set_index("removed")
+    # m1 wins on ari and m3 on ilisi; the mean of both puts m1 first
+    assert by_removed.loc["ari", "top_reduced"] == "m3"
+    assert by_removed.loc["ilisi", "top_reduced"] == "m1"
+    weighted = ms.tl.leave_out_ranking(
+        long_table, groups={"ilisi": ["ilisi"]}, aggregate=lambda w: 0.6 * w["ari"] + 0.4 * w.get("ilisi", 0)
+    )
+    assert not weighted["top_changed"].any(), "m1 leads with and without ilisi under this weighting"
+
+
+def test_replicate_spread():
+    rng = np.random.default_rng(0)
+    runs = pd.DataFrame(
+        {
+            "dataset_id": "d1",
+            "method_id": np.repeat(["a", "b", "c"], 20),
+            "metric_id": "morans_i",
+            "seed": np.tile(np.arange(20), 3),
+            "metric_value": np.repeat([0.3, 0.4, 0.5], 20) + rng.normal(0, 0.01, 60),
+        }
+    )
+    out = ms.tl.replicate_spread(runs).iloc[0]
+    assert out["sd"] == pytest.approx(0.01, rel=0.3)
+    assert out["min_difference"] == pytest.approx(1.96 * np.sqrt(2) * out["sd"], rel=1e-3)
+    assert out["n_methods"] == 3 and out["n_replicates"] == 20
+    single = ms.tl.replicate_spread(runs[runs["seed"] == 0])
+    assert np.isnan(single["sd"].iloc[0])
