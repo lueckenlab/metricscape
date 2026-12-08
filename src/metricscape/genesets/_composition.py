@@ -96,7 +96,7 @@ def top_cluster_composition(
         means = pd.Series(np.asarray(obs[key], dtype=float), index=obs.index).groupby(clusters).mean()
         means = means.loc[means.index.isin(eligible)].dropna().sort_values(ascending=False)
         for rank, (cluster, mean) in enumerate(means.head(n_top).items(), start=1):
-            counts = composition.loc[cluster]
+            counts = composition.loc[str(cluster)].to_numpy(dtype=float)
             frac = counts[counts > 0] / counts.sum()
             rows.append(
                 {

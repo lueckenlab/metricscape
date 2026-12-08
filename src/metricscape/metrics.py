@@ -217,8 +217,8 @@ def morans_i_by_group(
             key = "_by_group_connectivities"
         else:
             key = graph_key
-            total = float(adata.obsp[graph_key][mask].sum())
-            retained = float(sub.obsp[graph_key].sum() / total) if total else float("nan")
+            total = float(cast(Any, adata.obsp[graph_key])[mask].sum())
+            retained = float(cast(Any, sub.obsp[graph_key]).sum() / total) if total else float("nan")
         coverage = graph_coverage(sub, key)
         for value_key in keys:
             rows.append(
