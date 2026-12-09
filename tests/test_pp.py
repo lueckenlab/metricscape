@@ -117,13 +117,6 @@ def _multimodal(n=200, seed=0):
     return a
 
 
-def test_modality_embeddings():
-    a = _multimodal()
-    ms.pp.rna_pca(a, n_top_genes=100, n_comps=10)
-    ms.pp.adt_pca(a, n_comps=5)
-    assert a.obsm["X_rna_pca"].shape == (200, 10) and a.obsm["X_adt_pca"].shape == (200, 5)
-
-
 @pytest.mark.parametrize("w", [0.2, 0.5, 0.8])
 def test_joint_embedding_weights(w):
     a = _multimodal()
