@@ -105,3 +105,33 @@ def test_scale_by_controls():
     assert out["metric_value"].iloc[:3].tolist() == pytest.approx([1, 0, 0.5])
     assert out["metric_value"].iloc[3:].isna().all()  # constant controls
     assert out["metric_value_raw"].tolist() == df["metric_value"].tolist()
+
+
+def _multimodal(n=200, seed=0):
+    rng = np.random.default_rng(seed)
+    a = ad.AnnData(rng.poisson(1.0, (n, 300)).astype(np.float32))
+    a.layers["counts"] = a.X.copy()
+    a.obsm["protein_counts"] = pd.DataFrame(rng.poisson(20, (n, 12)).astype(np.float32), index=a.obs_names)
+    a.obs["batch"] = pd.Categorical(rng.choice(["a", "b"], n))
+    a.obs["cell_type"] = pd.Categorical(rng.choice(["T", "B", "NK"], n))
+    return a
+
+
+@pytest.mark.parametrize("w", [0.2, 0.5, 0.8])
+def test_joint_embedding_weights(w):
+    a = _multimodal()
+    a.obsm["X_r"] = np.random.default_rng(1).normal(size=(200, 20))
+    a.obsm["X_p"] = np.random.default_rng(2).normal(size=(200, 4)) * 10
+    ms.pp.joint_embedding(a, ["X_r", "X_p"], weights=(1 - w, w))
+    v = a.obsm["X_joint"].var(axis=0)
+    assert v[20:].sum() / v.sum() == pytest.approx(w)
+    assert a.uns["joint_embedding"]["X_joint"]["weights"] == pytest.approx([1 - w, w])
+
+
+def test_stratified_subsample_keeps_composition():
+    a = _multimodal(n=2000)
+    s = ms.pp.stratified_subsample(a, 500)
+    assert abs(s.n_obs - 500) <= 6
+    full = a.obs.groupby(["batch", "cell_type"], observed=True).size() / a.n_obs
+    sub = s.obs.groupby(["batch", "cell_type"], observed=True).size() / s.n_obs
+    assert np.allclose(full, sub, atol=0.01)
