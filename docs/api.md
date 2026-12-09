@@ -80,6 +80,20 @@ NumPy ports of the [OpenProblems batch-integration](https://github.com/openprobl
     controls.CONTROL_TYPES
 ```
 
+## Metrics
+
+```{eval-rst}
+.. module:: metricscape.metrics
+.. currentmodule:: metricscape
+
+.. autosummary::
+    :toctree: generated
+
+    metrics.nest_score
+    metrics.nest_score_cells
+    metrics.nest_pairwise
+```
+
 ## Simulation
 
 ```{eval-rst}
