@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from os import PathLike
 from pathlib import Path
 
 import pandas as pd
@@ -174,3 +175,95 @@ def read_runs(
         df = read_scores_yaml(file, keep_methods=keep_methods, drop_metrics=drop_metrics)
         frames.append(df.assign(run_id=file.parent.name))
     return pd.concat(frames, ignore_index=True)
+
+
+_BOOLEAN = {"yes": 1, "no": 0, "true": 1, "false": 0, "y": 1, "n": 0}
+
+
+def read_dataset_features(
+    path: str | PathLike,
+    rename: Mapping[str, str] | None = None,
+    id_column: str = "dataset_id",
+) -> pd.DataFrame:
+    r"""Read user-provided dataset features from a TSV (or CSV) file.
+
+    Use it for properties that cannot be computed from the data (e.g. annotation quality,
+    sequencing protocol) or to override computed ones, then combine both with
+    :func:`~metricscape.pp.merge_dataset_features`.
+
+    Parameters
+    ----------
+    path
+        Tab-separated file (comma-separated if the suffix is ``.csv``) with one row per dataset.
+    rename
+        Mapping of file column names to feature names, e.g. ``{"size": "n_cells"}``.
+    id_column
+        Column holding the dataset id; renamed to ``dataset_id``.
+
+    Returns
+    -------
+    Feature table with a ``dataset_id`` column. As in :func:`~metricscape.io.read_scores`, dataset ids
+    are reduced to their last path component, and yes/no or true/false columns become 1/0.
+
+    Examples
+    --------
+    >>> import pathlib, tempfile
+    >>> import metricscape as ms
+    >>> path = pathlib.Path(tempfile.mkdtemp()) / "features.tsv"
+    >>> _ = path.write_text(
+    ...     "dataset\tsize\tnested_batches\tannotation_quality\n"
+    ...     "cellxgene_census/mouse_pancreas_atlas\t301796\tYes\t3\n"
+    ...     "cellxgene_census/hypomap\t384925\tNo\t2\n"
+    ... )
+    >>> ms.io.read_dataset_features(path, rename={"size": "n_cells"}, id_column="dataset")
+                 dataset_id  n_cells  nested_batches  annotation_quality
+    0  mouse_pancreas_atlas   301796               1                   3
+    1               hypomap   384925               0                   2
+    """
+    sep = "," if Path(path).suffix == ".csv" else "\t"
+    df = pd.read_csv(path, sep=sep)
+    if id_column not in df:
+        raise ValueError(f"Missing dataset id column {id_column!r}")
+    df = df.rename(columns={**(rename or {}), id_column: "dataset_id"})
+    df["dataset_id"] = df["dataset_id"].astype(str).str.split("/").str[-1]
+    for col in df.columns.drop("dataset_id"):
+        values = df[col].dropna()
+        if (
+            len(values)
+            and not pd.api.types.is_numeric_dtype(values)
+            and values.astype(str).str.lower().isin(list(_BOOLEAN)).all()
+        ):
+            df[col] = df[col].map(lambda v: _BOOLEAN[str(v).lower()] if pd.notna(v) else pd.NA).astype("Int64")
+    return df
+
+
+def write_dataset_features(features: pd.DataFrame, path: str | PathLike) -> None:
+    """Write a dataset feature table to TSV, e.g. to curate computed features or add missing ones.
+
+    Parameters
+    ----------
+    features
+        Table with a ``dataset_id`` column (e.g. from :func:`~metricscape.pp.dataset_feature_table`).
+    path
+        Output file; read it back with :func:`~metricscape.io.read_dataset_features`.
+
+    Examples
+    --------
+    >>> import pathlib, tempfile
+    >>> import metricscape as ms
+    >>> datasets = {
+    ...     f"imbalance_{x}": ms.sim.simulate_dataset(n_cells=500, batch_imbalance=x, seed=i)
+    ...     for i, x in enumerate((0.0, 0.6))
+    ... }
+
+    Export computed features, add what cannot be computed, and read the file back:
+
+    >>> table = ms.pp.dataset_feature_table(datasets)[["dataset_id", "n_cells", "n_batches"]]
+    >>> path = pathlib.Path(tempfile.mkdtemp()) / "features.tsv"
+    >>> ms.io.write_dataset_features(table.assign(annotation_quality=[3, 1]), path)
+    >>> ms.io.read_dataset_features(path)
+          dataset_id  n_cells  n_batches  annotation_quality
+    0  imbalance_0.0      500          4                   3
+    1  imbalance_0.6      500          4                   1
+    """
+    features.to_csv(path, sep="\t", index=False)

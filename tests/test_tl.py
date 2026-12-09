@@ -190,3 +190,9 @@ def test_feature_tools():
 def test_coverage(long_table):
     cov = ms.tl.coverage(long_table.iloc[:-1])
     assert cov.loc["ari", "m3"] == 2 and cov.loc["ilisi", "m3"] == 1
+
+
+def test_pooled_response_constant_metric():
+    df = _offset_methods().assign(metric_value=lambda d: d["method_id"].map({"a": 0.1, "b": 0.5, "c": 0.9}))
+    r = ms.tl.pooled_response(df, "x").iloc[0]
+    assert r["slope"] == pytest.approx(0) and r["pvalue"] == 1

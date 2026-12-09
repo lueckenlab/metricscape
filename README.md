@@ -22,9 +22,14 @@ A *search space* is a set of points (datasets) described by covariates such as b
 Scores are long-format tables; input data are [AnnData](https://anndata.readthedocs.io) objects.
 Search spaces can be built in three ways:
 
-1. **Real datasets** – read OpenProblems runs (`io.read_runs`) and describe each dataset's AnnData with
-   `pp.dataset_features` (batch-size Gini/CV, nesting, cell-type overlap, isolated labels, granularity proxy).
-2. **Perturbed real datasets** – vary one property within an AnnData: `sim.subsample_batches` (imbalance),
+1. **Real datasets** – read OpenProblems runs (`io.read_runs`) and describe each dataset by properties computed from
+   its AnnData or `.h5ad` file with `pp.dataset_feature_table` (size, batch and cell-type imbalance, nesting,
+   cell-type overlap, batch–cell-type confounding, donor/tissue counts and, optionally, sparsity and the variance
+   explained by batch vs cell type). Properties that cannot be computed (e.g. annotation quality) or that you want to
+   override come from a TSV file (`io.read_dataset_features`) and are combined with `pp.merge_dataset_features`,
+   which warns where provided values disagree with the data.
+2. **Perturbed real datasets** – vary one property within an AnnData: `sim.subsample_batches` (batch imbalance),
+   `sim.subsample_cell_types` (cell-type imbalance),
    `sim.restrict_cell_types` (partial overlap), `sim.coarsen_labels` (granularity), `sim.pseudo_batches` (null),
    `sim.subset_by` (more, smaller datasets). Each records its parameters in `adata.uns["perturbation"]`, and
    `sim.evaluate_datasets` scores the perturbed AnnData objects with these parameters as covariates.
@@ -34,14 +39,21 @@ Search spaces can be built in three ways:
    [OpenProblems control methods](https://github.com/openproblems-bio/task_batch_integration) (`metricscape.controls`,
    using `scanpy` for PCA), then scored with any `metric(adata, use_rep)` (e.g. `scib-metrics` wrappers) via
    `sim.simulate_space` + `sim.evaluate_datasets` (or the shortcut `sim.evaluate_space`). Method embeddings are kept
-   in each dataset's `obsm`.
+   in each dataset's `obsm`. `sim.simulate_like` forces characteristics named as in `pp.dataset_features` (e.g. a
+   real dataset's), calibrating confounding and batch-effect strength, so one characteristic can be varied while the
+   others stay at a real dataset's values; `sim.characteristic_fit` reports target vs achieved values.
 
 ```python
 import metricscape as ms
 
+# dataset properties: computed from the data, completed by a curated TSV
+computed = ms.pp.dataset_feature_table({"pancreas": "pancreas.h5ad", "lung": "lung.h5ad"}, nesting_keys=["donor_id"])
+ms.io.write_dataset_features(computed, "dataset_features.tsv")  # curate, add e.g. annotation_quality
+metadata = ms.pp.merge_dataset_features(computed, ms.io.read_dataset_features("dataset_features.tsv"))
+
 # real benchmark results
 scores = ms.io.read_runs(["results/run_2025-10-11"], drop_metrics=["kbet", "hvg_overlap"])
-ex = ms.MetricExplorer(scores, metadata)  # metadata: dataset_id + covariates
+ex = ms.MetricExplorer(scores, metadata)  # or a path to a TSV with dataset_id + covariates
 ex.response("batch_imbalance_gini", diagnostics=True).query("passes")
 ex.control_drift("batch_imbalance_gini")
 ex.scaled().pooled_response("batch_imbalance_gini")
@@ -63,7 +75,9 @@ ms.MetricExplorer(perturbed).control_drift("batch_imbalance")
 ## Getting started
 
 Please refer to the [documentation][],
-in particular, the [API documentation][].
+in particular, the [API documentation][], the tutorial and the use cases, which force series of datasets differing in
+batch imbalance, nested batch effects, cell-type overlap, sub-type structure or several characteristics at once, and
+show how the scIB metrics behave across them (`pip install metricscape[scib]` for the scIB metric wrappers).
 
 ## Installation
 

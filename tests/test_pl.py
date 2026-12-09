@@ -1,4 +1,5 @@
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 
 import metricscape as ms
@@ -55,3 +56,15 @@ def test_feature_pairs():
     fig = ms.pl.feature_pairs(feats)
     assert len(fig.axes) == 4
     assert fig.axes[1].texts[0].get_text() == "-1.00"
+
+
+def test_umaps():
+    adata = ms.sim.simulate_dataset(n_cells=150)
+    adata.obsm["X_oracle"] = ms.sim.integrate(adata)
+    fig = ms.pl.umaps({"a": adata}, color=["batch", "cell_type", "batch_group"], use_rep=[None, "X_oracle"])
+    assert len(fig.axes) >= 6  # 2 rows x 3 columns (plus legends)
+    assert {"X_umap", "X_oracle_umap"} <= set(adata.obsm)
+    assert fig.axes[0].get_title() == "a · X\nbatch"
+    cached = adata.obsm["X_umap"].copy()
+    ms.pl.umaps(adata, color="cell_type")  # single dataset and colour; reuses the cached UMAP
+    np.testing.assert_array_equal(adata.obsm["X_umap"], cached)

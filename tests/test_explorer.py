@@ -75,3 +75,12 @@ def test_pooled_mixed_and_feature_correlation(scores):
     assert ex.feature_correlation("imbalance").set_index("metric_id").loc["ilisi", "rho"] < -0.9
     pytest.importorskip("statsmodels")
     assert set(ex.mixed_response("imbalance", controls=True)["metric_id"]) == {"ari", "ilisi"}
+
+
+def test_metadata_from_tsv(scores, tmp_path):
+    raw = scores.drop(columns="imbalance")
+    meta = scores[["dataset_id", "imbalance"]].drop_duplicates()
+    ms.io.write_dataset_features(meta, tmp_path / "meta.tsv")
+    ex = ms.MetricExplorer(raw, tmp_path / "meta.tsv")
+    assert ex.response("imbalance").set_index("metric_id").loc["ilisi", "slope"] == pytest.approx(-0.5, abs=0.1)
+    assert ms.MetricExplorer(raw, str(tmp_path / "meta.tsv")).data["imbalance"].notna().all()

@@ -194,6 +194,8 @@ def simulate_dataset(
     n_groups: int = 1,
     group_effect: float = 0.0,
     cell_type_overlap: float = 1.0,
+    cell_type_imbalance: float = 0.0,
+    composition_shift: float = 0.0,
     cell_type_sep: float = 5.0,
     subtype_sep: float = 1.0,
     noise: float = 1.0,
@@ -209,6 +211,10 @@ def simulate_dataset(
       shift, giving *nested batch effects* when ``group_effect >> batch_effect``;
     - ``cell_type_overlap``: fraction of cell types present in each batch (``< 1`` creates
       batch-specific cell types / partial overlap);
+    - ``cell_type_imbalance``: Gini coefficient of the overall cell-type proportions (rare cell types);
+    - ``composition_shift``: how much cell-type proportions differ between batches (differential
+      abundance): each batch is enriched for its own cell type (0 = same proportions, 1 = one cell
+      type per batch), which raises the association between batch and cell type;
     - ``n_subtypes`` / ``subtype_sep``: within-cell-type structure, i.e. annotation
       granularity (``cell_type`` is coarse, ``cell_type_fine`` resolves sub-types).
 
@@ -224,6 +230,11 @@ def simulate_dataset(
         Standard deviation of per-batch and per-group shift vectors.
     cell_type_overlap
         Fraction of cell types present in each batch.
+    cell_type_imbalance
+        Target Gini coefficient of cell-type proportions.
+    composition_shift
+        Fraction of each batch drawn from its own enriched cell type (batch ``b`` enriches cell
+        type ``b mod n_cell_types``).
     cell_type_sep, subtype_sep, noise
         Standard deviation of cell-type means, sub-type offsets and per-cell noise.
     seed
@@ -282,18 +293,20 @@ def simulate_dataset(
     group_shift = rng.normal(0, group_effect, (n_groups, n_dims))
     b_shift = rng.normal(0, batch_effect, (n_batches, n_dims))
     k = max(1, int(round(cell_type_overlap * n_cell_types)))
+    weights = batch_sizes(10**6, n_cell_types, cell_type_imbalance) / 10**6
 
     parts: list[list[np.ndarray]] = [[], [], [], []]
     for b, size in enumerate(sizes):
         present = (b + np.arange(k)) % n_cell_types
+        if cell_type_imbalance == 0 and composition_shift == 0:
+            cell_types = rng.choice(present, size)
+        else:
+            p = weights[present] / weights[present].sum()
+            p = (1 - composition_shift) * p + composition_shift * (present == b % n_cell_types)
+            cell_types = rng.choice(present, size, p=p / p.sum())
         for part, values in zip(
             parts,
-            (
-                np.full(size, b),
-                np.full(size, b % n_groups),
-                rng.choice(present, size),
-                rng.integers(0, n_subtypes, size),
-            ),
+            (np.full(size, b), np.full(size, b % n_groups), cell_types, rng.integers(0, n_subtypes, size)),
             strict=True,
         ):
             part.append(values)
@@ -317,6 +330,206 @@ def simulate_dataset(
         obsm={"X_true": X_true.astype(np.float32), "batch_shift": shift.astype(np.float32)},
         uns={"sim_params": params},
     )
+
+
+#: Dataset features (see :func:`~metricscape.pp.dataset_features`) that set a
+#: :func:`~metricscape.sim.simulate_dataset` parameter directly.
+FEATURE_PARAMS: dict[str, str] = {
+    "n_cells": "n_cells",
+    "n_batches": "n_batches",
+    "n_cell_types": "n_cell_types",
+    "batch_imbalance_gini": "batch_imbalance",
+    "cell_type_imbalance_gini": "cell_type_imbalance",
+    "cell_type_overlap": "cell_type_overlap",
+    "n_donors": "n_groups",
+}
+
+#: Dataset features reached by calibrating a :func:`~metricscape.sim.simulate_dataset` parameter
+#: (feature -> parameter, search range), in calibration order. ``cell_type_overlap`` and
+#: ``cell_type_imbalance_gini`` are set directly first, then calibrated against the measured values,
+#: since small batches miss rare cell types by chance and composition shifts change cell-type sizes.
+CALIBRATED_FEATURES: dict[str, tuple[str, tuple[float, float]]] = {
+    "cell_type_overlap": ("cell_type_overlap", (0.0, 1.0)),
+    "batch_cell_type_association": ("composition_shift", (0.0, 1.0)),
+    "cell_type_imbalance_gini": ("cell_type_imbalance", (0.0, 0.99)),
+    "batch_variance_explained": ("batch_effect", (0.0, 50.0)),
+}
+
+_EXPRESSION_FEATURES = {"sparsity", "batch_variance_explained", "cell_type_variance_explained"}
+
+
+def _measure(adata: AnnData, feature: str) -> float:
+    from .pp import dataset_features
+
+    return float(dataset_features(adata.copy(), expression=feature in _EXPRESSION_FEATURES)[feature])
+
+
+def simulate_like(
+    target: Mapping[str, Any] | pd.Series | None = None,
+    max_cells: int | None = 5000,
+    calibrate: bool = True,
+    n_steps: int = 12,
+    n_rounds: int = 2,
+    seed: int | None = 0,
+    **features,
+) -> AnnData:
+    """Simulate a dataset that is forced to have given dataset characteristics.
+
+    Characteristics are named as in :func:`~metricscape.pp.dataset_features`, so a row of
+    :func:`~metricscape.pp.dataset_feature_table` computed on a real dataset produces a simulated
+    counterpart with known ground truth. Size, imbalance and overlap features set simulation
+    parameters directly (:data:`~metricscape.sim.FEATURE_PARAMS`); cell-type overlap, batch-cell-type
+    association, cell-type imbalance and batch variance explained are then reached by bisection on
+    the measured values (:data:`~metricscape.sim.CALIBRATED_FEATURES`), in rounds, as they interact. Check the result with
+    :func:`~metricscape.sim.characteristic_fit`.
+
+    Combined with :func:`~metricscape.sim.simulate_space`, this varies one characteristic while
+    holding the others at a real dataset's values::
+
+        simulate_space(space, simulate=functools.partial(simulate_like, real_features))
+
+    Parameters
+    ----------
+    target
+        Dataset characteristics, e.g. a row of :func:`~metricscape.pp.dataset_feature_table`.
+        Unknown or missing (NaN) entries are ignored.
+    max_cells
+        Cap on ``n_cells`` to keep simulations of large atlases small (``None``: no cap). Fewer cells
+        make small batches smaller, which can lower the reachable ``cell_type_overlap``.
+    calibrate
+        Calibrate :data:`~metricscape.sim.CALIBRATED_FEATURES` present in the target.
+    n_steps
+        Bisection steps per calibrated feature.
+    n_rounds
+        Calibration rounds over all calibrated features (coordinate-wise).
+    seed
+        Random seed, shared by all calibration runs.
+    features
+        Characteristics overriding ``target`` (e.g. ``batch_imbalance_gini=0.6``), or
+        :func:`~metricscape.sim.simulate_dataset` parameters passed through unchanged (e.g. ``n_dims``).
+
+    Returns
+    -------
+    Simulated dataset (see :func:`~metricscape.sim.simulate_dataset`) with the forced characteristics
+    in ``uns["target_features"]``. Not every combination is reachable with the simulation model
+    (e.g. overlap is discrete in the number of cell types per batch, and strong batch-cell-type
+    association limits how balanced cell types can be); check the achieved values with
+    :func:`~metricscape.sim.characteristic_fit`. A target ``n_donors`` (at most ``n_batches``) nests batches in
+    donors, stored in ``obs["donor_id"]``.
+
+    Examples
+    --------
+    >>> import metricscape as ms
+
+    Characteristics as computed by :func:`~metricscape.pp.dataset_features`, e.g. of a real dataset:
+
+    >>> target = {
+    ...     "n_cells": 1500,
+    ...     "n_batches": 6,
+    ...     "n_cell_types": 5,
+    ...     "batch_imbalance_gini": 0.5,
+    ...     "cell_type_imbalance_gini": 0.3,
+    ...     "batch_cell_type_association": 0.3,
+    ...     "batch_variance_explained": 0.4,
+    ... }
+    >>> adata = ms.sim.simulate_like(target)
+    >>> ms.sim.characteristic_fit(adata).round(2)
+      dataset_id                      feature  target  achieved  error
+    0    dataset                      n_cells  1500.0   1500.00   0.00
+    1    dataset                    n_batches     6.0      6.00   0.00
+    2    dataset                 n_cell_types     5.0      5.00   0.00
+    3    dataset         batch_imbalance_gini     0.5      0.50   0.00
+    4    dataset     cell_type_imbalance_gini     0.3      0.30   0.00
+    5    dataset  batch_cell_type_association     0.3      0.29  -0.01
+    6    dataset     batch_variance_explained     0.4      0.40  -0.00
+
+    Vary one characteristic while forcing the others:
+
+    >>> from functools import partial
+    >>> space = ms.sim.SearchSpace({"batch_imbalance_gini": (0, 0.6)}).grid(3)
+    >>> datasets = ms.sim.simulate_space(space, simulate=partial(ms.sim.simulate_like, target, calibrate=False))
+    >>> fit = ms.sim.characteristic_fit(datasets)
+    >>> fit[fit["feature"] == "batch_imbalance_gini"].round(2)
+       dataset_id               feature  target  achieved  error
+    3       sim_0  batch_imbalance_gini     0.0       0.0    0.0
+    10      sim_1  batch_imbalance_gini     0.3       0.3    0.0
+    17      sim_2  batch_imbalance_gini     0.6       0.6    0.0
+    """
+    import inspect
+
+    sim_args = set(inspect.signature(simulate_dataset).parameters) - {"seed"}
+    params = {k: v for k, v in features.items() if k in sim_args and k not in FEATURE_PARAMS}
+    wanted = {**(dict(target) if target is not None else {}), **{k: v for k, v in features.items() if k not in params}}
+    wanted = {
+        k: v.item() if hasattr(v, "item") else v
+        for k, v in wanted.items()
+        if (k in FEATURE_PARAMS or k in CALIBRATED_FEATURES) and pd.notna(v)
+    }
+    if max_cells is not None and "n_cells" in wanted:
+        wanted["n_cells"] = min(int(wanted["n_cells"]), max_cells)
+    for feat, value in wanted.items():
+        if feat in FEATURE_PARAMS:
+            params[FEATURE_PARAMS[feat]] = value
+    if params.get("n_groups", 1) > params.get("n_batches", 4):  # donors crossed with batches: not nested
+        params.pop("n_groups")
+        wanted.pop("n_donors")
+
+    todo = [(f, *CALIBRATED_FEATURES[f]) for f in CALIBRATED_FEATURES if calibrate and f in wanted]
+    for feat, param, (lo, hi) in todo * n_rounds:
+        goal = float(wanted[feat])
+        for _ in range(n_steps):
+            mid = (lo + hi) / 2
+            trial: dict[str, Any] = {**params, param: mid}
+            if _measure(simulate_dataset(**trial, seed=seed), feat) < goal:
+                lo = mid
+            else:
+                hi = mid
+        params[param] = (lo + hi) / 2
+
+    adata = simulate_dataset(**params, seed=seed)
+    if "n_donors" in wanted:  # batches are nested in donors
+        adata.obs["donor_id"] = adata.obs["batch_group"]
+    adata.uns["target_features"] = wanted
+    return adata
+
+
+def characteristic_fit(datasets: AnnData | Mapping[str, AnnData]) -> pd.DataFrame:
+    """Compare forced characteristics with those measured on the simulated data.
+
+    Parameters
+    ----------
+    datasets
+        Dataset(s) from :func:`~metricscape.sim.simulate_like` (with ``uns["target_features"]``).
+
+    Returns
+    -------
+    Table with ``dataset_id``, ``feature``, ``target``, ``achieved`` and ``error``
+    (``achieved - target``).
+
+    Examples
+    --------
+    >>> import metricscape as ms
+    >>> adata = ms.sim.simulate_like(n_cells=800, n_batches=4, cell_type_imbalance_gini=0.4)
+    >>> ms.sim.characteristic_fit(adata).round(3)
+      dataset_id                   feature  target  achieved  error
+    0    dataset                   n_cells   800.0   800.000  0.000
+    1    dataset                 n_batches     4.0     4.000  0.000
+    2    dataset  cell_type_imbalance_gini     0.4     0.401  0.001
+    """
+    from .pp import dataset_features
+
+    if isinstance(datasets, AnnData):
+        datasets = {"dataset": datasets}
+    rows = []
+    for dataset_id, adata in datasets.items():
+        target = adata.uns.get("target_features", {})
+        expression = bool(_EXPRESSION_FEATURES & set(target))
+        achieved = dataset_features(adata.copy(), expression=expression)
+        rows += [
+            {"dataset_id": dataset_id, "feature": f, "target": t, "achieved": achieved[f], "error": achieved[f] - t}
+            for f, t in target.items()
+        ]
+    return pd.DataFrame(rows, columns=["dataset_id", "feature", "target", "achieved", "error"])
 
 
 # --- method surrogates -----------------------------------------------------------------------
@@ -748,6 +961,20 @@ def _record(adata: AnnData, **params) -> None:
     adata.uns["perturbation"] = {**adata.uns.get("perturbation", {}), **params}
 
 
+def _subsample_to_gini(adata: AnnData, key: str, imbalance: float, seed: int | None) -> AnnData:
+    """Downsample groups of ``adata.obs[key]`` to a power-law size profile with the target Gini coefficient."""
+    rng = np.random.default_rng(seed)
+    values = adata.obs[key].to_numpy()
+    counts = pd.Series(values).value_counts()
+    profile = batch_sizes(10**6, len(counts), imbalance) / 10**6
+    total = (counts.to_numpy() / profile).min()
+    target = np.maximum(1, np.floor(profile * total)).astype(int)
+    keep = [
+        rng.choice(np.flatnonzero(values == v), n, replace=False) for v, n in zip(counts.index, target, strict=True)
+    ]
+    return adata[np.sort(np.concatenate(keep))].copy()
+
+
 def subsample_batches(adata: AnnData, imbalance: float, batch_key: str = "batch", seed: int | None = 0) -> AnnData:
     """Downsample cells so batch sizes reach a target Gini coefficient.
 
@@ -784,15 +1011,46 @@ def subsample_batches(adata: AnnData, imbalance: float, batch_key: str = "batch"
     >>> sub.uns["perturbation"]
     {'batch_imbalance': 0.5}
     """
-    rng = np.random.default_rng(seed)
-    batch = adata.obs[batch_key].to_numpy()
-    counts = pd.Series(batch).value_counts()
-    profile = batch_sizes(10**6, len(counts), imbalance) / 10**6
-    total = (counts.to_numpy() / profile).min()
-    target = np.maximum(1, np.floor(profile * total)).astype(int)
-    keep = [rng.choice(np.flatnonzero(batch == b), n, replace=False) for b, n in zip(counts.index, target, strict=True)]
-    out = adata[np.sort(np.concatenate(keep))].copy()
+    out = _subsample_to_gini(adata, batch_key, imbalance, seed)
     _record(out, batch_imbalance=imbalance)
+    return out
+
+
+def subsample_cell_types(
+    adata: AnnData, imbalance: float, label_key: str = "cell_type", seed: int | None = 0
+) -> AnnData:
+    """Downsample cells so cell-type sizes reach a target Gini coefficient (e.g. to create rare cell types).
+
+    Cell-type counterpart of :func:`~metricscape.sim.subsample_batches`.
+
+    Parameters
+    ----------
+    adata
+        Annotated data matrix.
+    imbalance
+        Target Gini coefficient of cell-type sizes.
+    label_key
+        Cell-type column in ``adata.obs``.
+    seed
+        Random seed.
+
+    Returns
+    -------
+    Subsampled copy of ``adata``, with the target recorded in
+    ``uns["perturbation"]["cell_type_imbalance"]``.
+
+    Examples
+    --------
+    >>> import metricscape as ms
+    >>> adata = ms.sim.simulate_dataset(n_cells=1000)
+    >>> sub = ms.sim.subsample_cell_types(adata, imbalance=0.6)
+    >>> round(ms.pp.gini(sub.obs["cell_type"].value_counts()), 2)
+    0.61
+    >>> sub.uns["perturbation"]
+    {'cell_type_imbalance': 0.6}
+    """
+    out = _subsample_to_gini(adata, label_key, imbalance, seed)
+    _record(out, cell_type_imbalance=imbalance)
     return out
 
 

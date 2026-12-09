@@ -22,6 +22,8 @@
     io.read_scores
     io.read_scores_yaml
     io.read_runs
+    io.read_dataset_features
+    io.write_dataset_features
     io.SCORE_COLUMNS
 ```
 
@@ -51,6 +53,10 @@
 
     pp.dataset_features
     pp.dataset_feature_table
+    pp.compare_dataset_features
+    pp.merge_dataset_features
+    pp.DEFAULT_COUNT_KEYS
+    pp.DEFAULT_VALUE_KEYS
     pp.gini
     pp.coefficient_of_variation
     pp.nesting
@@ -80,6 +86,21 @@ NumPy ports of the [OpenProblems batch-integration](https://github.com/openprobl
     controls.CONTROL_TYPES
 ```
 
+## Metrics
+
+Wrappers of [scib-metrics](https://scib-metrics.readthedocs.io) (optional dependency, `pip install metricscape[scib]`).
+
+```{eval-rst}
+.. module:: metricscape.metrics
+.. currentmodule:: metricscape
+
+.. autosummary::
+    :toctree: generated
+
+    metrics.scib_metrics
+    metrics.METRICS
+```
+
 ## Simulation
 
 ```{eval-rst}
@@ -102,6 +123,10 @@ NumPy ports of the [OpenProblems batch-integration](https://github.com/openprobl
     :toctree: generated
 
     sim.simulate_dataset
+    sim.simulate_like
+    sim.characteristic_fit
+    sim.FEATURE_PARAMS
+    sim.CALIBRATED_FEATURES
     sim.batch_sizes
     sim.integrate
     sim.overcorrect
@@ -121,6 +146,7 @@ NumPy ports of the [OpenProblems batch-integration](https://github.com/openprobl
     :toctree: generated
 
     sim.subsample_batches
+    sim.subsample_cell_types
     sim.pseudo_batches
     sim.restrict_cell_types
     sim.coarsen_labels
@@ -163,5 +189,6 @@ NumPy ports of the [OpenProblems batch-integration](https://github.com/openprobl
     pl.response_grid
     pl.control_scatter
     pl.feature_pairs
+    pl.umaps
     pl.heatmap
 ```

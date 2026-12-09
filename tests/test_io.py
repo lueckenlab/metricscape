@@ -68,3 +68,24 @@ def test_read_runs(tmp_path):
     assert df["run_id"].tolist() == ["r1", "r1", "r2"]
     cov = ms.tl.coverage(df, columns="run_id")
     assert cov.loc["ilisi", "r2"] == 0 and cov.loc["ari", "r2"] == 1
+
+
+def test_read_dataset_features(tmp_path):
+    p = tmp_path / "features.tsv"
+    p.write_text("dataset\tsize\tnested\tflag\nop/a\t10\tYes\ttrue\nop/b\t20\tno\t\n")
+    df = ms.io.read_dataset_features(p, rename={"size": "n_cells"}, id_column="dataset")
+    assert df["dataset_id"].tolist() == ["a", "b"]
+    assert df["n_cells"].tolist() == [10, 20]
+    assert df["nested"].tolist() == [1, 0]
+    assert df["flag"].iloc[0] == 1 and pd.isna(df["flag"].iloc[1])
+    csv = tmp_path / "features.csv"
+    csv.write_text("dataset_id,organism\na,human\n")
+    assert ms.io.read_dataset_features(csv)["organism"].tolist() == ["human"]  # strings untouched
+    with pytest.raises(ValueError, match="Missing dataset id column"):
+        ms.io.read_dataset_features(csv, id_column="name")
+
+
+def test_write_dataset_features_round_trip(tmp_path):
+    df = pd.DataFrame({"dataset_id": ["a", "b"], "n_cells": [1, 2], "organism": ["human", "mouse"]})
+    ms.io.write_dataset_features(df, tmp_path / "f.tsv")
+    pd.testing.assert_frame_equal(ms.io.read_dataset_features(tmp_path / "f.tsv"), df, check_dtype=False)

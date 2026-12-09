@@ -195,3 +195,68 @@ def test_surrogates_accept_sparse_features():
     dense = ms.sim.overcorrect(adata, use_rep=None, strength=0.5)
     adata.X = sparse.csr_matrix(adata.X)
     np.testing.assert_allclose(ms.sim.overcorrect(adata, use_rep=None, strength=0.5), dense, atol=1e-5)
+
+
+def test_simulate_dataset_composition_knobs():
+    base = ms.pp.dataset_features(ms.sim.simulate_dataset(n_cells=3000, n_batches=6))
+    rare = ms.pp.dataset_features(ms.sim.simulate_dataset(n_cells=3000, n_batches=6, cell_type_imbalance=0.6))
+    shifted = ms.pp.dataset_features(ms.sim.simulate_dataset(n_cells=3000, n_batches=6, composition_shift=1))
+    assert rare["cell_type_imbalance_gini"] == pytest.approx(0.6, abs=0.05)
+    assert shifted["batch_cell_type_association"] > base["batch_cell_type_association"] + 0.3
+
+
+@pytest.fixture(scope="module")
+def real_like():
+    real = ms.sim.simulate_dataset(
+        n_cells=4000,
+        n_batches=8,
+        n_cell_types=7,
+        batch_imbalance=0.55,
+        cell_type_imbalance=0.5,
+        composition_shift=0.6,
+        batch_effect=3,
+        n_groups=4,
+        seed=11,
+    )
+    real.obs["donor_id"] = real.obs["batch_group"]
+    return ms.pp.dataset_feature_table({"real": real}, expression=True).iloc[0]
+
+
+def test_simulate_like_forces_characteristics(real_like):
+    adata = ms.sim.simulate_like(real_like, max_cells=None)
+    fit = ms.sim.characteristic_fit(adata).set_index("feature")
+    assert set(fit.index) == set(ms.sim.FEATURE_PARAMS) | set(ms.sim.CALIBRATED_FEATURES)
+    assert (fit["error"].abs() < 0.01 * fit["target"].abs().clip(lower=1)).all()
+    capped = ms.sim.characteristic_fit(ms.sim.simulate_like(real_like, max_cells=2000)).set_index("feature")
+    assert capped.loc["n_cells", "target"] == 2000
+    assert capped.loc["cell_type_overlap", "error"] < 0  # smaller batches miss rare cell types
+    assert adata.obs["donor_id"].nunique() == 4
+    assert all(not hasattr(v, "dtype") for v in adata.uns["target_features"].values())
+
+
+def test_simulate_like_overrides_and_passthrough(real_like):
+    adata = ms.sim.simulate_like(real_like, calibrate=False, batch_imbalance_gini=0.1, n_dims=4, n_donors=50)
+    assert adata.n_vars == 4
+    assert adata.uns["target_features"]["batch_imbalance_gini"] == 0.1
+    assert "n_donors" not in adata.uns["target_features"]  # more donors than batches: not nested
+    assert "batch_variance_explained" in adata.uns["target_features"]  # recorded, not calibrated
+    default = ms.sim.simulate_like(n_cells=100)
+    assert default.n_obs == 100 and default.uns["target_features"] == {"n_cells": 100}
+
+
+def test_force_one_characteristic_over_a_space(real_like):
+    from functools import partial
+
+    space = ms.sim.SearchSpace({"batch_imbalance_gini": (0, 0.6)}).grid(3)
+    datasets = ms.sim.simulate_space(space, simulate=partial(ms.sim.simulate_like, real_like, max_cells=1000))
+    fit = ms.sim.characteristic_fit(datasets)
+    imb = fit[fit["feature"] == "batch_imbalance_gini"]
+    np.testing.assert_allclose(imb["achieved"], [0, 0.3, 0.6], atol=0.02)
+    assert set(fit["dataset_id"]) == {"sim_0", "sim_1", "sim_2"}
+
+
+def test_subsample_cell_types():
+    adata = ms.sim.simulate_dataset(n_cells=2000, n_cell_types=5)
+    sub = ms.sim.subsample_cell_types(adata, 0.5)
+    assert ms.pp.gini(sub.obs["cell_type"].value_counts()) == pytest.approx(0.5, abs=0.03)
+    assert sub.uns["perturbation"] == {"cell_type_imbalance": 0.5}
