@@ -68,3 +68,29 @@ def test_read_runs(tmp_path):
     assert df["run_id"].tolist() == ["r1", "r1", "r2"]
     cov = ms.tl.coverage(df, columns="run_id")
     assert cov.loc["ilisi", "r2"] == 0 and cov.loc["ari", "r2"] == 1
+
+
+def test_read_anndata_roundtrip(tmp_path, tiny):
+    path = tmp_path / "tiny.h5ad"
+    tiny.write_h5ad(path)
+    loaded = ms.io.read_anndata(path)
+    assert loaded.shape == tiny.shape
+
+
+def test_read_gene_sets_nested_and_flat(tmp_path):
+    nested = tmp_path / "nested.yaml"
+    nested.write_text("MARKER_GENES:\n  blood:\n    T: [CD3D, CD3E]\n    B: [MS4A1]\n")
+    assert ms.io.read_gene_sets(nested) == {"blood/T": ["CD3D", "CD3E"], "blood/B": ["MS4A1"]}
+    assert ms.io.read_gene_sets(nested, collection="blood") == {"T": ["CD3D", "CD3E"], "B": ["MS4A1"]}
+
+    flat = tmp_path / "flat.yaml"
+    flat.write_text("T: [CD3D]\n")
+    assert ms.io.read_gene_sets(flat, key=None) == {"T": ["CD3D"]}
+
+
+def test_read_gene_sets_reproducibility_config(repro_gene_sets):
+    """The real scAtlasTb_reproducibility config, if the repo is available."""
+    sets = ms.io.read_gene_sets(repro_gene_sets)
+    assert sets, "no gene sets parsed"
+    assert all(isinstance(v, list) and v for v in sets.values())
+    assert all("/" in k for k in sets), "expected collection/set names from the nested config"

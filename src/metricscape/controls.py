@@ -31,6 +31,8 @@ import scanpy as sc
 from anndata import AnnData
 from scipy import sparse
 
+from ._utils import as_rng
+
 #: Roles of the control methods, keyed by OpenProblems method id.
 CONTROL_TYPES: dict[str, str] = {
     "embed_cell_types": "positive",
@@ -41,10 +43,6 @@ CONTROL_TYPES: dict[str, str] = {
     "no_integration": "baseline",
     "no_integration_batch": "baseline",
 }
-
-
-def _rng(seed: int | np.random.Generator | None) -> np.random.Generator:
-    return seed if isinstance(seed, np.random.Generator) else np.random.default_rng(seed)
 
 
 def _features(adata: AnnData, layer: str | None):
@@ -101,7 +99,7 @@ def _ensure_pca(adata: AnnData, use_rep: str, layer: str | None, n_comps: int):
 
 def _permutation(n: int, partition=None, seed=None) -> np.ndarray:
     """Row order permuting cells within each partition (all cells if ``partition`` is None)."""
-    rng = _rng(seed)
+    rng = as_rng(seed)
     order = np.arange(n)
     partition = np.zeros(n) if partition is None else np.asarray(partition)
     for p in pd.unique(partition):
@@ -204,7 +202,7 @@ def embed_cell_types_jittered(
     True
     """
     codes, _ = pd.factorize(adata.obs[label_key].to_numpy(), sort=True)
-    emb = _rng(seed).uniform(-jitter, jitter, (adata.n_obs, int(codes.max()) + 1)).astype(np.float32)
+    emb = as_rng(seed).uniform(-jitter, jitter, (adata.n_obs, int(codes.max()) + 1)).astype(np.float32)
     emb[np.arange(adata.n_obs), codes] += 1
     adata.obsm[key_added] = emb
 
@@ -537,7 +535,7 @@ def run_controls(
     >>> sparse.issparse(adata.X)
     True
     """
-    rng = _rng(seed)
+    rng = as_rng(seed)
     funcs: dict[str, Callable[[str], None]] = {
         "embed_cell_types": lambda k: embed_cell_types(adata, label_key, key_added=k),
         "embed_cell_types_jittered": lambda k: embed_cell_types_jittered(adata, label_key, key_added=k, seed=rng),

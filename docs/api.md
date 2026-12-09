@@ -22,7 +22,79 @@
     io.read_scores
     io.read_scores_yaml
     io.read_runs
+    io.read_anndata
+    io.read_gene_sets
     io.SCORE_COLUMNS
+```
+
+## Gene sets
+
+Scoring gene sets and evaluating them against size-matched random gene sets. See the
+[gene-set evaluation notebook](notebooks/gene_set_evaluation.ipynb) for a worked example.
+
+```{eval-rst}
+.. module:: metricscape.genesets
+.. currentmodule:: metricscape
+```
+
+### Resolving and scoring
+
+```{eval-rst}
+.. autosummary::
+    :toctree: generated
+
+    genesets.match_genes
+    genesets.score_gene_sets
+    genesets.score_values
+    genesets.SCORE_PREFIX
+```
+
+### Random controls
+
+```{eval-rst}
+.. autosummary::
+    :toctree: generated
+
+    genesets.expression_profile
+    genesets.matched_random_sets
+    genesets.gene_subsets
+```
+
+### Evaluation
+
+```{eval-rst}
+.. autosummary::
+    :toctree: generated
+
+    genesets.GeneSetEvaluation
+    genesets.covariate_association
+    genesets.size_matched_floor
+    genesets.floor_gap
+    genesets.RANDOM
+    genesets.DEFAULT_SIZES
+```
+
+## Metrics
+
+See [Interpreting metrics](metrics.md) for how to read them.
+
+```{eval-rst}
+.. module:: metricscape.metrics
+.. currentmodule:: metricscape
+
+.. autosummary::
+    :toctree: generated
+
+    metrics.morans_i
+    metrics.graph_coverage
+    metrics.get_metric
+    metrics.METRICS
+    metrics.GRAPH_KEY
+    metrics.pooled_association
+    metrics.nmi
+    metrics.auc
+    metrics.r2
+    metrics.ASSOCIATION_STATISTICS
 ```
 
 ## Preprocessing
@@ -164,4 +236,6 @@ NumPy ports of the [OpenProblems batch-integration](https://github.com/openprobl
     pl.control_scatter
     pl.feature_pairs
     pl.heatmap
+    pl.floor_curve
+    pl.covariate_association
 ```
