@@ -1,0 +1,14 @@
+name: metricscape-perturbation
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - anndata>=0.11
+  - scanpy>=1.11
+  - h5py
+  - numpy>=2
+  - pandas>=2.2
+  - pyarrow
+  - scipy>=1.11
+  - matplotlib
+  - jupyter
