@@ -9,15 +9,19 @@
 A package for **exploratory analysis of benchmark metrics over a real or simulated search space**,
 generalising the analyses from the `ba_interpretable_opsca` thesis notebooks (OpenProblems batch integration).
 
-A *search space* is a set of points (datasets) described by covariates such as batch imbalance. It can be real
+A _search space_ is a set of points (datasets) described by covariates such as batch imbalance. It can be real
 (dataset metadata, `pp.dataset_features`) or simulated (`metricscape.sim`). Over it you can ask:
 
 - `tl.metric_response` / `tl.pooled_response` / `tl.mixed_response` – does a metric drift with a covariate? Per-method
   fits report FDR, the R²/p-value criteria of the thesis and Cook's distance to flag single-dataset trends.
-- `tl.control_drift` – does a metric drift for *controls*, whose quality is fixed? Then the drift is a metric artefact.
+- `tl.control_drift` – does a metric drift for _controls_, whose quality is fixed? Then the drift is a metric artefact.
 - `tl.control_separation` / `tl.control_ordering` – does a metric rank positive controls above negative controls?
 - `tl.metric_correlation` / `tl.rank_agreement` / `tl.metric_feature_correlation` – redundancy and confounding.
 - `pp.scale_by_controls` – rescale scores to the per-dataset control range before comparing datasets.
+- `tl.metric_validity` – does a metric measure what it claims to? Combines control separation and control drift
+  with the metric's response to _graded integrations_ of known quality (`sim.evaluate_graded_integrations`), which
+  degrade either batch correction or bio-conservation in controlled steps, into a pass/fail per metric.
+  See [Validating metrics](https://metricscape.readthedocs.io/page/metric_validity.html).
 
 Scores are long-format tables; input data are [AnnData](https://anndata.readthedocs.io) objects.
 Search spaces can be built in three ways:
@@ -28,13 +32,13 @@ Search spaces can be built in three ways:
    `sim.restrict_cell_types` (partial overlap), `sim.coarsen_labels` (granularity), `sim.pseudo_batches` (null),
    `sim.subset_by` (more, smaller datasets). Each records its parameters in `adata.uns["perturbation"]`, and
    `sim.evaluate_datasets` scores the perturbed AnnData objects with these parameters as covariates.
-3. **Simulated datasets** – `sim.simulate_dataset` returns an AnnData with known ground truth (imbalance, nested batch
-   effects, partial overlap, sub-types; perfectly integrated data in `obsm["X_true"]`), integrated by surrogates
-   (`sim.integrate`, `sim.overcorrect`, `sim.drift_islands`) and the
+3. **Simulated datasets** – `sim.simulate_dataset` returns a simulated integrated embedding with known ground truth,
+   controlled by two knobs: `bio_signal` (0 = no cell-type structure, 1 = cell types separated) and `batch_removal`
+   (0 = batches separated, 1 = perfectly mixed), plus `composition` for a batch-specific cell type. Datasets are
+   scored with any `metric(adata, use_rep)` (e.g. `scib-metrics` wrappers) via `sim.simulate_space` +
+   `sim.evaluate_datasets` (or the shortcut `sim.evaluate_space`), optionally with the
    [OpenProblems control methods](https://github.com/openproblems-bio/task_batch_integration) (`metricscape.controls`,
-   using `scanpy` for PCA), then scored with any `metric(adata, use_rep)` (e.g. `scib-metrics` wrappers) via
-   `sim.simulate_space` + `sim.evaluate_datasets` (or the shortcut `sim.evaluate_space`). Method embeddings are kept
-   in each dataset's `obsm`.
+   using `scanpy` for PCA). Method embeddings are kept in each dataset's `obsm`.
 
 ```python
 import metricscape as ms
@@ -47,9 +51,9 @@ ex.control_drift("batch_imbalance_gini")
 ex.scaled().pooled_response("batch_imbalance_gini")
 
 # simulated datasets scored by your metrics
-space = ms.sim.SearchSpace({"batch_imbalance": (0, 0.8), "group_effect": (0, 5)}).sample(30)
+space = ms.sim.SearchSpace({"bio_signal": (0, 1), "batch_removal": (0, 1)}).sample(30)
 sim = ms.sim.evaluate_space(space, {"ilisi": my_ilisi, "ari": my_ari})  # f(adata, use_rep) -> float
-ms.MetricExplorer(sim).control_drift("batch_imbalance")
+ms.MetricExplorer(sim).response("batch_removal")
 
 # OpenProblems controls on a real dataset, stored in adata.obsm["X_<control>"]
 ms.controls.run_controls(adata, batch_key="batch", label_key="cell_type", layer="normalized")
@@ -58,6 +62,15 @@ ms.controls.run_controls(adata, batch_key="batch", label_key="cell_type", layer=
 datasets = {f"imbalance_{x}": ms.sim.subsample_batches(adata, imbalance=x) for x in (0.0, 0.3, 0.6)}
 perturbed = ms.sim.evaluate_datasets(datasets, {"ilisi": my_ilisi}, features=True)
 ms.MetricExplorer(perturbed).control_drift("batch_imbalance")
+
+# metric validity: controls, control drift and graded integrations of known quality,
+# starting from unintegrated simulated data (batch_removal=0)
+unintegrated = ms.sim.simulate_dataset(n_cells=2000, n_batches=4, batch_removal=0)
+datasets = {f"imbalance_{x}": ms.sim.subsample_batches(unintegrated, imbalance=x) for x in (0, 0.2, 0.4, 0.6)}
+graded = ms.sim.evaluate_graded_integrations(datasets, {"ilisi": my_ilisi, "ari": my_ari})
+scores = ms.sim.evaluate_datasets(datasets, {"ilisi": my_ilisi, "ari": my_ari}, features=True)
+validity = ms.MetricExplorer(scores).metric_validity(["batch_imbalance_gini"], graded=graded)
+ms.pl.metric_validity(validity)
 ```
 
 ## Getting started

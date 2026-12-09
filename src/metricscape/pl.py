@@ -212,12 +212,15 @@ def feature_pairs(features: pd.DataFrame, method: Literal["spearman", "pearson",
 
         import metricscape as ms
 
-        space = ms.sim.SearchSpace(
-            {"n_cells": (500, 3000), "n_batches": (2, 12), "n_cell_types": (3, 15), "batch_imbalance": (0, 0.7)}
-        ).sample(12)
-        datasets = {f"sim_{i}": ms.sim.simulate_dataset(**point, seed=i) for i, point in space.iterrows()}
+        space = ms.sim.SearchSpace({"n_cells": (500, 3000), "n_batches": (2, 8), "imbalance": (0, 0.7)}).sample(12)
+        datasets = {
+            f"sim_{i}": ms.sim.subsample_batches(
+                ms.sim.simulate_dataset(n_cells=p.n_cells, n_batches=p.n_batches, seed=i), imbalance=p.imbalance
+            )
+            for i, p in space.iterrows()
+        }
         features = ms.pp.dataset_feature_table(datasets)
-        ms.pl.feature_pairs(features[["n_cells", "n_batches", "n_cell_types", "batch_imbalance_gini"]])
+        ms.pl.feature_pairs(features[["n_cells", "n_batches", "batch_imbalance_gini", "cell_type_imbalance_gini"]])
     """
     num = features.select_dtypes("number")
     corr = num.corr(method=method)
@@ -242,3 +245,138 @@ def feature_pairs(features: pd.DataFrame, method: Literal["spearman", "pearson",
                 ax.set_xlabel(b, fontsize=7)
     fig.tight_layout()
     return fig
+
+
+#: Colours of quality types in :func:`~metricscape.pl.quality_response`.
+QUALITY_TYPE_COLORS = {"batch": "tab:purple", "bio": "tab:green"}
+
+
+def quality_response(df: pd.DataFrame, metrics: list[str] | None = None, ncols: int = 4):
+    """Plot how metrics respond to graded integrations of known quality.
+
+    One panel per metric, one line per quality type (``batch`` = fraction of the batch effect removed,
+    ``bio`` = fraction of cells left unshuffled): the mean score over datasets at each quality level, with
+    the range over datasets shaded. A batch-correction metric should rise along ``batch`` and stay flat
+    along ``bio``; a bio-conservation metric the other way round (see :func:`metricscape.tl.quality_response`).
+
+    Parameters
+    ----------
+    df
+        Long score table with ``quality_type`` and ``true_quality`` (from
+        :func:`metricscape.sim.evaluate_graded_integrations`).
+    metrics
+        Metrics to show, one panel each (default: all).
+    ncols
+        Maximum panels per row.
+
+    Returns
+    -------
+    The matplotlib figure.
+
+    Examples
+    --------
+    .. plot::
+
+        import numpy as np
+        import pandas as pd
+        import metricscape as ms
+
+        curves = {
+            ("ari", "bio"): lambda q: 0.1 + 0.8 * q,
+            ("ari", "batch"): lambda q: 0.8,
+            ("ilisi", "batch"): lambda q: 0.1 + 0.8 * q,
+            ("ilisi", "bio"): lambda q: 0.9 - 0.3 * q,
+        }
+        rng = np.random.default_rng(0)
+        graded = pd.DataFrame(
+            [
+                {"dataset_id": d, "metric_id": m, "quality_type": t, "true_quality": q,
+                 "metric_value": f(q) + rng.normal(0, 0.03)}
+                for d in ["d1", "d2", "d3"]
+                for (m, t), f in curves.items()
+                for q in np.linspace(0, 1, 5)
+            ]
+        )
+        ms.pl.quality_response(graded)
+    """
+    metrics = sorted(df["metric_id"].unique()) if metrics is None else metrics
+    ncols = max(1, min(ncols, len(metrics)))
+    nrows = max(1, math.ceil(len(metrics) / ncols))
+    fig, axes = plt.subplots(nrows, ncols, figsize=(4 * ncols + 1.5, 3.5 * nrows), squeeze=False, layout="constrained")
+    axes = axes.ravel()
+    for ax, metric in zip(axes, metrics, strict=False):
+        d = df[df["metric_id"] == metric]
+        for qtype, dq in d.groupby("quality_type"):
+            curve = dq.groupby(["dataset_id", "true_quality"])["metric_value"].mean().unstack("dataset_id")
+            color = QUALITY_TYPE_COLORS.get(str(qtype))
+            ax.plot(curve.index, curve.mean(axis=1), marker="o", color=color, label=qtype)
+            ax.fill_between(curve.index, curve.min(axis=1), curve.max(axis=1), color=color, alpha=0.2, linewidth=0)
+        ax.set(xlabel="true quality", ylabel="score", title=metric)
+    for ax in axes[len(metrics) :]:
+        ax.set_visible(False)
+    handles, labels = axes[0].get_legend_handles_labels()
+    if handles:
+        fig.legend(handles, labels, loc="outside right upper", title="degraded quality")
+    return fig
+
+
+def metric_validity(table: pd.DataFrame, thresholds=None):
+    """Plot a metric validity table as a metric x check grid of pass (green) and fail (red).
+
+    Each cell shows the check's value; grey cells were not tested. The verdict is shown next to each row.
+
+    Parameters
+    ----------
+    table
+        Output of :func:`metricscape.tl.metric_validity`.
+    thresholds
+        Overrides of the default thresholds (see :func:`metricscape.tl.validity_checks`).
+
+    Returns
+    -------
+    The matplotlib axes.
+
+    Examples
+    --------
+    .. plot::
+
+        import pandas as pd
+        import metricscape as ms
+
+        table = pd.DataFrame(
+            {
+                "control_separation": [1.0, 0.98, 0.6],
+                "control_drift": [0.01, 0.4, 0.0],
+                "quality_correlation": [0.95, 1.0, None],
+                "dynamic_range": [0.7, 0.5, None],
+                "off_target_effect": [0.0, -0.3, None],
+            },
+            index=pd.Index(["ari", "ilisi", "my_metric"], name="metric_id"),
+        )
+        table["verdict"] = ["pass", "fail", "fail"]
+        ms.pl.metric_validity(table)
+    """
+    from matplotlib.colors import ListedColormap
+
+    from .tl import validity_checks
+
+    checks = validity_checks(table, thresholds)
+    grid = checks.astype(float).to_numpy()
+    fig, ax = plt.subplots(figsize=(1.4 * checks.shape[1] + 2.5, 0.5 * len(checks) + 1.8))
+    ax.set_facecolor("lightgrey")
+    ax.imshow(np.ma.masked_invalid(grid), cmap=ListedColormap(["#f4a6a6", "#a8dba8"]), vmin=0, vmax=1, aspect="auto")
+    for i, metric in enumerate(checks.index):
+        for j, name in enumerate(checks.columns):
+            value = float(table.at[metric, name])  # type: ignore[arg-type]
+            label = "–" if np.isnan(value) else f"{value:.2f}".replace("-0.00", "0.00")
+            ax.text(j, i, label, ha="center", va="center", fontsize=9)
+        if "verdict" in table:
+            ax.text(len(checks.columns) - 0.4, i, str(table.at[metric, "verdict"]), va="center", fontsize=9)
+    ax.set_xticks(range(checks.shape[1]), [c.replace("_", " ") for c in checks.columns], rotation=45, ha="right")
+    ax.set_yticks(range(len(checks)), checks.index)
+    ax.set_xticks(np.arange(checks.shape[1] + 1) - 0.5, minor=True)
+    ax.set_yticks(np.arange(len(checks) + 1) - 0.5, minor=True)
+    ax.grid(which="minor", color="white", linewidth=2)
+    ax.tick_params(which="both", length=0)
+    fig.tight_layout()
+    return ax

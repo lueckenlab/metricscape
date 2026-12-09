@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
 from scipy import stats
+
+from . import pp
 
 
 def fdr_bh(pvalues) -> np.ndarray:
@@ -539,16 +541,25 @@ def rank_agreement(df: pd.DataFrame, method: Literal["spearman", "kendall"] = "s
     return mean.corr(method=method)
 
 
-def control_separation(df: pd.DataFrame) -> pd.Series:
+def control_separation(df: pd.DataFrame, reference: str = "negative") -> pd.Series:
     """Score how well each metric separates positive from negative controls.
 
     Requires ``control_type`` (see :func:`metricscape.pp.annotate_controls`). A good metric
     scores positive controls higher than negative ones.
 
+    Parameters
+    ----------
+    df
+        Long score table annotated with :func:`metricscape.pp.annotate_controls`.
+    reference
+        Control role the positive controls are compared with. Shuffling cells mixes batches perfectly,
+        so batch-correction metrics score the shuffled negative controls well by design; compare them
+        with the unintegrated ``"baseline"`` instead.
+
     Returns
     -------
     Per-metric probability that a random positive-control score exceeds a random
-    negative-control score (AUC; 0.5 = no separation), sorted descending.
+    ``reference``-control score (AUC; 0.5 = no separation), sorted descending.
 
     Examples
     --------
@@ -569,7 +580,7 @@ def control_separation(df: pd.DataFrame) -> pd.Series:
     out = {}
     for metric, d in df.groupby("metric_id"):
         pos = d.loc[d["control_type"] == "positive", "metric_value"].to_numpy()
-        neg = d.loc[d["control_type"] == "negative", "metric_value"].to_numpy()
+        neg = d.loc[d["control_type"] == reference, "metric_value"].to_numpy()
         if len(pos) == 0 or len(neg) == 0:
             out[metric] = np.nan
             continue
@@ -744,3 +755,327 @@ def coverage(df: pd.DataFrame, index: str = "metric_id", columns: str = "method_
     kbet         1     1
     """
     return df.pivot_table(index=index, columns=columns, values="dataset_id", aggfunc="nunique", fill_value=0)
+
+
+# --- metric validity ---------------------------------------------------------------------------
+
+
+def quality_response(
+    df: pd.DataFrame, quality: str = "true_quality", by: str = "quality_type", min_levels: int = 3
+) -> pd.DataFrame:
+    """Response of each metric to a known integration quality.
+
+    Like :func:`~metricscape.tl.metric_response`, but the x axis is an integration quality that is known
+    by construction rather than a dataset property. On graded integrations
+    (:func:`metricscape.sim.evaluate_graded_integrations`), a batch-correction metric should rise as more
+    of the batch effect is removed, and a bio-conservation metric should rise as fewer cells are shuffled.
+    Per dataset, the mean score at each quality level forms a dose-response curve, summarised by:
+
+    - ``rho``: Spearman correlation between score and quality. 1 means better integrations always score
+      higher; 0 is also reported for a score that does not change at all.
+    - ``monotonicity``: fraction of steps between consecutive quality levels where the score goes up
+      (a tie counts half). 1 means the score never drops as quality improves.
+    - ``dynamic_range``: score of the best minus score of the worst integration, in metric units. How
+      far the metric moves between a failed and a perfect integration; a negative value means the
+      metric prefers the worse integration.
+
+    Parameters
+    ----------
+    df
+        Long score table with a ``quality`` column of known integration quality.
+    quality
+        Column of known quality (0 = worst, 1 = perfect).
+    by
+        Grouping column besides ``metric_id`` (by default the quality type, ``"batch"`` or ``"bio"``).
+    min_levels
+        Curves with fewer quality levels are skipped.
+
+    Returns
+    -------
+    Table with ``metric_id``, ``by``, ``n_datasets`` and the mean ``rho``, ``monotonicity`` and
+    ``dynamic_range`` over datasets; ``rho_min`` is the dataset with the weakest correlation.
+
+    Examples
+    --------
+    Three metrics scored on one dataset at four quality levels:
+
+    >>> import pandas as pd
+    >>> import metricscape as ms
+    >>> curves = {"follows": [0.1, 0.3, 0.6, 0.9], "flat": [0.5, 0.5, 0.5, 0.5], "inverted": [0.9, 0.8, 0.5, 0.4]}
+    >>> graded = pd.DataFrame(
+    ...     [
+    ...         {"dataset_id": "d1", "metric_id": m, "quality_type": "bio", "true_quality": q, "metric_value": v}
+    ...         for m, values in curves.items()
+    ...         for q, v in zip([0, 1 / 3, 2 / 3, 1], values)
+    ...     ]
+    ... )
+    >>> ms.tl.quality_response(graded).round(2)
+      metric_id quality_type  n_datasets  rho  rho_min  monotonicity  dynamic_range
+    0      flat          bio           1  0.0      0.0           0.5            0.0
+    1   follows          bio           1  1.0      1.0           1.0            0.8
+    2  inverted          bio           1 -1.0     -1.0           0.0           -0.5
+    """
+    cols = ["metric_id", by, "n_datasets", "rho", "rho_min", "monotonicity", "dynamic_range"]
+    rows = []
+    for (metric, group), d in df.groupby(["metric_id", by]):
+        curves = []
+        for _, dd in d.groupby("dataset_id"):
+            curve = dd.groupby(quality)["metric_value"].mean().dropna().sort_index()
+            if len(curve) < min_levels:
+                continue
+            v = curve.to_numpy(float)
+            rho = 0.0 if np.ptp(v) == 0 else float(stats.spearmanr(curve.index.to_numpy(float), v)[0])
+            steps = (np.sign(np.diff(v)) + 1) / 2
+            curves.append({"rho": rho, "monotonicity": steps.mean(), "dynamic_range": v[-1] - v[0]})
+        if not curves:
+            continue
+        c = pd.DataFrame(curves)
+        rows.append(
+            {
+                "metric_id": metric,
+                by: group,
+                "n_datasets": len(c),
+                "rho": c["rho"].mean(),
+                "rho_min": c["rho"].min(),
+                "monotonicity": c["monotonicity"].mean(),
+                "dynamic_range": c["dynamic_range"].mean(),
+            }
+        )
+    return pd.DataFrame(rows, columns=cols)
+
+
+#: Checks of :func:`~metricscape.tl.metric_validity`: column -> (comparison, default threshold).
+#: ``control_drift``, ``dynamic_range`` and ``off_target_effect`` are in metric units and assume scores in ``[0, 1]``.
+VALIDITY_CRITERIA: dict[str, tuple[str, float]] = {
+    "control_separation": (">=", 0.9),
+    "control_drift": ("<", 0.1),
+    "quality_correlation": (">=", 0.8),
+    "dynamic_range": (">=", 0.1),
+    "off_target_effect": (">", -0.1),
+}
+
+#: Control role that positive controls are compared with in :func:`~metricscape.tl.metric_validity`, per
+#: metric type: the shuffled ``negative`` controls for bio-conservation metrics, the unintegrated ``baseline``
+#: for batch-correction metrics (shuffling cells mixes batches perfectly).
+REFERENCE_CONTROLS: dict[str, str] = {"bio": "negative", "batch": "baseline"}
+
+_COMPARE: dict[str, Callable[[pd.Series, float], pd.Series]] = {
+    ">=": lambda s, t: s >= t,
+    ">": lambda s, t: s > t,
+    "<": lambda s, t: s < t,
+    "<=": lambda s, t: s <= t,
+}
+
+
+def validity_checks(table: pd.DataFrame, thresholds: Mapping[str, float] | None = None) -> pd.DataFrame:
+    """Pass/fail of each check in a :func:`~metricscape.tl.metric_validity` table.
+
+    Parameters
+    ----------
+    table
+        Output of :func:`~metricscape.tl.metric_validity`.
+    thresholds
+        Overrides of the default thresholds of :data:`~metricscape.tl.VALIDITY_CRITERIA`, keyed by check.
+
+    Returns
+    -------
+    Metric x check table of nullable booleans; ``<NA>`` where a check was not run.
+    """
+    thresholds = dict(thresholds or {})
+    unknown = set(thresholds) - set(VALIDITY_CRITERIA)
+    if unknown:
+        raise ValueError(f"Unknown checks: {sorted(unknown)}")
+    out = {}
+    for name, (op, default) in VALIDITY_CRITERIA.items():
+        values = table[name].astype(float)
+        out[name] = _COMPARE[op](values, thresholds.get(name, default)).astype("boolean").mask(values.isna())
+    return pd.DataFrame(out, index=table.index)
+
+
+def metric_validity(
+    df: pd.DataFrame,
+    covariates: Iterable[str] = (),
+    graded: pd.DataFrame | None = None,
+    thresholds: Mapping[str, float] | None = None,
+    alpha: float = 0.05,
+    reference_controls: Mapping[str, str] | None = None,
+    quality_types: Mapping[str, str] | None = None,
+) -> pd.DataFrame:
+    """Check whether each metric measures what it claims to measure.
+
+    Collects the evidence of the other tools into one row per metric and checks it against the thresholds
+    of :data:`~metricscape.tl.VALIDITY_CRITERIA`. Each check runs only when its input is given, so
+    real benchmarks with controls get the first two and simulations add the last three:
+
+    - ``control_separation`` (needs controls in ``df``): the probability that a positive control
+      (e.g. ``embed_cell_types``) scores above the reference control
+      (:func:`~metricscape.tl.control_separation`, an AUC). Bio-conservation metrics are compared with
+      the shuffled negative controls, batch-correction metrics with the unintegrated baseline
+      (:data:`~metricscape.tl.REFERENCE_CONTROLS`).
+    - ``control_drift`` (needs ``covariates``): how much the score of a control changes across a
+      dataset property such as batch imbalance. Controls have a fixed quality, so any change is an
+      artefact of the metric (:func:`~metricscape.tl.control_drift`). Reported as the largest
+      significant (FDR < ``alpha``) slope times the covariate's range; ``drift_source`` names the
+      covariate and control.
+    - ``quality_correlation`` (needs ``graded``): Spearman correlation between the score and the known
+      quality of graded integrations of the metric's own type (:func:`~metricscape.tl.quality_response`
+      ``rho``): batch-correction metrics against the fraction of batch effect removed, bio-conservation
+      metrics against the fraction of cells left unshuffled.
+    - ``dynamic_range`` (needs ``graded``): how far the score moves from the worst to the perfect
+      integration of its own type. A metric with a tiny range cannot tell good from bad integrations
+      apart, even when it correlates perfectly.
+    - ``off_target_effect`` (needs ``graded``): the dynamic range along the *other* quality type. It
+      should be close to zero; a negative value means the metric rewards a worse integration of the other
+      kind, e.g. a batch-correction metric that improves when biological structure is shuffled away
+      (the failure mode that lets batch-mixing metrics reward overcorrection).
+
+    ``most_similar`` and ``max_corr`` (:func:`~metricscape.tl.metric_correlation`) flag redundant metrics
+    but do not count as a check.
+
+    Parameters
+    ----------
+    df
+        Long score table with control methods and the ``covariates`` columns; annotated with
+        :func:`metricscape.pp.annotate_controls` and :func:`metricscape.pp.annotate_metric_types`
+        with their defaults when needed.
+    covariates
+        Dataset properties the metric should not depend on.
+    graded
+        Scores of graded integrations with known quality (from :func:`metricscape.sim.evaluate_graded_integrations`).
+    thresholds
+        Overrides of the default thresholds, keyed by check (see :func:`~metricscape.tl.validity_checks`).
+    alpha
+        FDR level of the ``control_drift`` check.
+    reference_controls
+        Metric type -> control role compared with positive controls (default:
+        :data:`~metricscape.tl.REFERENCE_CONTROLS`; ``negative`` for other types).
+    quality_types
+        Metric type -> quality type of the graded integrations the metric should follow (default: ``bio``
+        and ``batch`` map to themselves); metrics of other types skip the graded checks.
+
+    Returns
+    -------
+    Table indexed by ``metric_id`` with the ``metric_type``, the ``reference_control``, one column per check,
+    ``drift_source``, the ``monotonicity`` of the quality response, the redundancy columns, ``n_checks`` run,
+    the ``failed`` checks and a ``verdict``: ``"pass"`` (every check that ran passed), ``"fail"`` (at least one
+    failed) or ``"not tested"`` (no check could run).
+
+    Examples
+    --------
+    Controls on 20 datasets: the ``ilisi`` of the positive control drops with batch imbalance.
+
+    >>> import numpy as np
+    >>> import pandas as pd
+    >>> import metricscape as ms
+    >>> space = ms.sim.SearchSpace({"imbalance": (0, 1)}).sample(20)
+    >>> scores = ms.sim.simulate_scores(
+    ...     space,
+    ...     {
+    ...         ("embed_cell_types", "ari"): lambda s: np.full(len(s), 0.9),
+    ...         ("shuffle_integration", "ari"): lambda s: np.full(len(s), 0.1),
+    ...         ("no_integration", "ari"): lambda s: np.full(len(s), 0.5),
+    ...         ("embed_cell_types", "ilisi"): lambda s: 0.9 - 0.5 * s["imbalance"],
+    ...         ("shuffle_integration", "ilisi"): lambda s: np.full(len(s), 0.95),
+    ...         ("no_integration", "ilisi"): lambda s: np.full(len(s), 0.1),
+    ...     },
+    ...     noise=0.01,
+    ... )
+
+    Graded integrations: both metrics follow the quality of their own type, but ``ilisi`` also rises when
+    cells are shuffled.
+
+    >>> curves = {
+    ...     ("ari", "bio"): lambda q: 0.1 + 0.8 * q,
+    ...     ("ari", "batch"): lambda q: 0.8,
+    ...     ("ilisi", "batch"): lambda q: 0.1 + 0.8 * q,
+    ...     ("ilisi", "bio"): lambda q: 0.9 - 0.3 * q,
+    ... }
+    >>> graded = pd.DataFrame(
+    ...     [
+    ...         {"dataset_id": "d1", "metric_id": m, "quality_type": t, "true_quality": q, "metric_value": f(q)}
+    ...         for (m, t), f in curves.items()
+    ...         for q in np.linspace(0, 1, 5)
+    ...     ]
+    ... )
+    >>> validity = ms.tl.metric_validity(scores, covariates=["imbalance"], graded=graded)
+    >>> validity[["control_separation", "quality_correlation"]]
+               control_separation  quality_correlation
+    metric_id
+    ari                       1.0                  1.0
+    ilisi                     1.0                  1.0
+    >>> validity[["control_drift", "off_target_effect", "verdict"]].round(2)
+               control_drift  off_target_effect verdict
+    metric_id
+    ari                 0.00                0.0    pass
+    ilisi               0.47               -0.3    fail
+    >>> validity.loc["ilisi", ["drift_source", "failed"]].tolist()
+    ['imbalance (embed_cell_types)', 'control_drift, off_target_effect']
+    """
+    reference_controls = REFERENCE_CONTROLS if reference_controls is None else reference_controls
+    quality_types = {"bio": "bio", "batch": "batch"} if quality_types is None else quality_types
+    if "control_type" not in df:
+        df = pp.annotate_controls(df)
+    if "metric_type" not in df:
+        df = pp.annotate_metric_types(df)
+    types = df.drop_duplicates("metric_id").set_index("metric_id")["metric_type"]
+    if graded is not None:
+        graded_types = pp.annotate_metric_types(graded.drop_duplicates("metric_id")).set_index("metric_id")[
+            "metric_type"
+        ]
+        types = pd.concat([types, graded_types[~graded_types.index.isin(types.index)]])
+    table = pd.DataFrame(index=pd.Index(sorted(types.index), name="metric_id"))
+    table["metric_type"] = types
+
+    # control separation
+    table["reference_control"] = table["metric_type"].map(lambda t: reference_controls.get(t, "negative"))
+    auc = {ref: control_separation(df, reference=ref) for ref in table["reference_control"].unique()}
+    table["control_separation"] = [auc[ref].get(m, np.nan) for m, ref in table["reference_control"].items()]
+
+    # control drift
+    table["control_drift"] = np.nan
+    table["drift_source"] = None
+    for cov in covariates:
+        ctrl = df[df["control_type"] != "non-control"]
+        drift = control_drift(df, cov)
+        if drift.empty:
+            continue
+        span = ctrl[cov].max() - ctrl[cov].min()
+        drift = drift.assign(effect=drift["slope"].abs() * span)
+        drift.loc[~(drift["fdr"] < alpha), "effect"] = 0.0
+        top = drift.sort_values("effect").groupby("metric_id").tail(1).set_index("metric_id")
+        for metric, row in top.iterrows():
+            if not row["effect"] <= table.at[metric, "control_drift"]:
+                table.at[metric, "control_drift"] = row["effect"]
+                if row["effect"] > 0:
+                    table.at[metric, "drift_source"] = f"{cov} ({row['method_id']})"
+
+    # response to graded integrations
+    for col in ("quality_correlation", "monotonicity", "dynamic_range", "off_target_effect"):
+        table[col] = np.nan
+    if graded is not None:
+        response = quality_response(graded).set_index(["metric_id", "quality_type"])
+        for metric, mtype in table["metric_type"].items():
+            own = quality_types.get(mtype)
+            if own is None or metric not in response.index.get_level_values(0):
+                continue
+            rows = response.xs(metric, level="metric_id")
+            if own in rows.index:
+                values = rows.loc[[own], ["rho", "monotonicity", "dynamic_range"]].to_numpy()
+                table.loc[[metric], ["quality_correlation", "monotonicity", "dynamic_range"]] = values
+            other = rows.drop(index=own, errors="ignore")
+            if len(other):
+                table.at[metric, "off_target_effect"] = other["dynamic_range"].min()
+
+    # redundancy (not a check)
+    corr = metric_correlation(df).abs()
+    corr = corr.mask(np.eye(len(corr), dtype=bool))
+    has = corr.notna().any(axis=1)
+    table["most_similar"] = corr[has].idxmax(axis=1).reindex(table.index)
+    table["max_corr"] = corr.max(axis=1).reindex(table.index)
+
+    checks = validity_checks(table, thresholds)
+    failed = checks.eq(False).fillna(False).astype(bool)
+    table["n_checks"] = checks.notna().sum(axis=1)
+    table["failed"] = failed.apply(lambda r: ", ".join(r.index[r]), axis=1)
+    table["verdict"] = np.select([table["n_checks"] == 0, failed.any(axis=1)], ["not tested", "fail"], "pass")
+    return table
