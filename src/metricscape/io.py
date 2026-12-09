@@ -1,10 +1,11 @@
-"""Reading benchmark scores into the canonical long-format table."""
+"""Reading benchmark scores into the canonical long-format table, and multimodal input data into AnnData."""
 
 from __future__ import annotations
 
 from collections.abc import Iterable
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import yaml
 
@@ -174,3 +175,57 @@ def read_runs(
         df = read_scores_yaml(file, keep_methods=keep_methods, drop_metrics=drop_metrics)
         frames.append(df.assign(run_id=file.parent.name))
     return pd.concat(frames, ignore_index=True)
+
+
+def read_citeseq(
+    path: str | Path,
+    batch_key: str = "batch",
+    label_key: str = "cell_type",
+    protein_key: str = "protein_counts",
+    rna_mod: str = "rna",
+    protein_mod: str = "prot",
+):
+    """Read paired RNA + protein (CITE-seq) data as one AnnData, the layout metricscape works on.
+
+    Per-modality embeddings can then be computed into ``obsm`` (:func:`~metricscape.pp.rna_pca`,
+    :func:`~metricscape.pp.adt_pca`, :func:`~metricscape.pp.joint_embedding`) and scored like any
+    integration in :func:`~metricscape.sim.evaluate_datasets`.
+
+    Parameters
+    ----------
+    path
+        ``.h5ad`` file with RNA counts in ``X`` and protein counts in ``obsm[protein_key]``, or ``.h5mu``
+        file with modalities ``rna_mod`` and ``protein_mod`` (cells present in both are kept).
+    batch_key, label_key
+        ``obs`` columns copied to ``obs["batch"]`` and ``obs["cell_type"]``.
+    protein_key
+        ``obsm`` key of the protein counts.
+    rna_mod, protein_mod
+        Modality names in an ``.h5mu`` file.
+
+    Returns
+    -------
+    Annotated data matrix with RNA counts in ``X`` and ``layers["counts"]`` and protein counts in
+    ``obsm[protein_key]``.
+    """
+    import anndata as ad
+
+    path = Path(path)
+    if path.suffix == ".h5mu":
+        import mudata as md
+
+        mdata = md.read_h5mu(path)
+        cells = mdata[rna_mod].obs_names.intersection(mdata[protein_mod].obs_names)
+        adata = mdata[rna_mod][cells].copy()
+        prot = mdata[protein_mod][cells]
+        X = prot.X.toarray() if hasattr(prot.X, "toarray") else np.asarray(prot.X)
+        adata.obsm[protein_key] = pd.DataFrame(X, index=cells, columns=prot.var_names)
+        for k in (batch_key, label_key):
+            if k not in adata.obs and k in mdata.obs:
+                adata.obs[k] = mdata.obs.loc[cells, k].to_numpy()
+    else:
+        adata = ad.read_h5ad(path)
+    adata.obs["batch"] = pd.Categorical(adata.obs[batch_key].astype(str))
+    adata.obs["cell_type"] = pd.Categorical(adata.obs[label_key].astype(str))
+    adata.layers["counts"] = adata.X.copy()
+    return adata

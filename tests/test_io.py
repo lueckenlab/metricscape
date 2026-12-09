@@ -68,3 +68,40 @@ def test_read_runs(tmp_path):
     assert df["run_id"].tolist() == ["r1", "r1", "r2"]
     cov = ms.tl.coverage(df, columns="run_id")
     assert cov.loc["ilisi", "r2"] == 0 and cov.loc["ari", "r2"] == 1
+
+
+def _citeseq(n=20, genes=5, proteins=3):
+    import anndata as ad
+
+    rng = np.random.default_rng(0)
+    obs = pd.DataFrame(
+        {"lane": rng.choice(["L1", "L2"], n), "ct": rng.choice(["T", "B"], n)}, index=[f"c{i}" for i in range(n)]
+    )
+    rna = ad.AnnData(rng.poisson(2, (n, genes)).astype(np.float32), obs=obs)
+    prot = pd.DataFrame(
+        rng.poisson(20, (n, proteins)).astype(np.float32), index=obs.index, columns=["CD3", "CD4", "CD19"]
+    )
+    return rna, prot
+
+
+def test_read_citeseq_h5ad(tmp_path):
+    rna, prot = _citeseq()
+    rna.obsm["protein_counts"] = prot
+    rna.write_h5ad(tmp_path / "x.h5ad")
+    a = ms.io.read_citeseq(tmp_path / "x.h5ad", batch_key="lane", label_key="ct")
+    assert set(a.obs["batch"]) == {"L1", "L2"} and set(a.obs["cell_type"]) == {"T", "B"}
+    assert a.obsm["protein_counts"].shape == (20, 3)
+    np.testing.assert_array_equal(a.layers["counts"], rna.X)
+
+
+def test_read_citeseq_h5mu(tmp_path):
+    md = pytest.importorskip("mudata")
+    import anndata as ad
+
+    rna, prot = _citeseq()
+    md.MuData(
+        {"rna": rna, "prot": ad.AnnData(prot.to_numpy(), obs=rna.obs[[]], var=pd.DataFrame(index=prot.columns))}
+    ).write(tmp_path / "x.h5mu")
+    a = ms.io.read_citeseq(tmp_path / "x.h5mu", batch_key="lane", label_key="ct")
+    assert list(a.obsm["protein_counts"].columns) == ["CD3", "CD4", "CD19"]
+    np.testing.assert_allclose(a.obsm["protein_counts"].to_numpy(), prot.to_numpy())
