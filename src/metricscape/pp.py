@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 from anndata import AnnData
 
-from .controls import CONTROL_TYPES, pca
+from .controls import CONTROL_TYPES
 
 #: Default roles of control methods in the batch-integration benchmark.
 DEFAULT_CONTROLS: dict[str, str] = dict(CONTROL_TYPES)
@@ -434,63 +434,6 @@ def dataset_feature_table(datasets: Mapping[str, AnnData], **kwargs) -> pd.DataF
 
 
 # --- multimodal embeddings and subsampling ------------------------------------------------------
-
-
-def rna_pca(
-    adata: AnnData,
-    layer: str | None = "counts",
-    n_top_genes: int | None = 2000,
-    n_comps: int = 50,
-    key_added: str = "X_rna_pca",
-) -> None:
-    """RNA embedding: library-size normalisation (1e4), log1p, highly variable genes and PCA.
-
-    Parameters
-    ----------
-    adata
-        Annotated data matrix; ``obsm[key_added]`` is added in place.
-    layer
-        Layer with raw counts (``None``: ``adata.X``).
-    n_top_genes
-        Highly variable genes kept (``None``: all genes).
-    n_comps
-        Principal components (:func:`~metricscape.controls.pca`).
-    key_added
-        ``obsm`` key of the embedding.
-    """
-    import scanpy as sc
-
-    a = AnnData(adata.layers[layer].copy() if layer else adata.X.copy())
-    sc.pp.normalize_total(a, target_sum=1e4)
-    sc.pp.log1p(a)
-    if n_top_genes is not None and a.n_vars > n_top_genes:
-        sc.pp.highly_variable_genes(a, n_top_genes=n_top_genes, subset=True)
-    adata.obsm[key_added] = pca(a.X, n_comps=n_comps)
-
-
-def adt_pca(
-    adata: AnnData, protein_key: str = "protein_counts", n_comps: int = 30, key_added: str = "X_adt_pca"
-) -> None:
-    """Protein (ADT) embedding: centred log-ratio across cells per protein, then PCA.
-
-    The CLR is that of ``muon.prot.pp.clr`` (Seurat flavour, ``axis=0``):
-    ``log1p(x / exp(mean(log1p(x))))`` per protein.
-
-    Parameters
-    ----------
-    adata
-        Annotated data matrix; ``obsm[key_added]`` is added in place.
-    protein_key
-        ``obsm`` key of the protein counts (array or DataFrame).
-    n_comps
-        Principal components (:func:`~metricscape.controls.pca`).
-    key_added
-        ``obsm`` key of the embedding.
-    """
-    p = adata.obsm[protein_key]
-    x = np.asarray(p.to_numpy() if isinstance(p, pd.DataFrame) else p, dtype=np.float32)
-    x = np.log1p(x / np.exp(np.log1p(x).mean(axis=0, keepdims=True)))
-    adata.obsm[key_added] = pca(x, n_comps=n_comps)
 
 
 def joint_embedding(
