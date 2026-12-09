@@ -1,4 +1,4 @@
-"""Annotating score tables with method and metric semantics, and describing datasets."""
+"""Annotating score tables with method and metric semantics, describing datasets, and per-modality embeddings."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 from anndata import AnnData
 
-from .controls import CONTROL_TYPES
+from .controls import CONTROL_TYPES, pca
 
 #: Default roles of control methods in the batch-integration benchmark.
 DEFAULT_CONTROLS: dict[str, str] = dict(CONTROL_TYPES)
@@ -431,3 +431,145 @@ def dataset_feature_table(datasets: Mapping[str, AnnData], **kwargs) -> pd.DataF
     """
     rows = [{"dataset_id": k, **dataset_features(adata, **kwargs)} for k, adata in datasets.items()]
     return pd.DataFrame(rows)
+
+
+# --- multimodal embeddings and subsampling ------------------------------------------------------
+
+
+def rna_pca(
+    adata: AnnData,
+    layer: str | None = "counts",
+    n_top_genes: int | None = 2000,
+    n_comps: int = 50,
+    key_added: str = "X_rna_pca",
+) -> None:
+    """RNA embedding: library-size normalisation (1e4), log1p, highly variable genes and PCA.
+
+    Parameters
+    ----------
+    adata
+        Annotated data matrix; ``obsm[key_added]`` is added in place.
+    layer
+        Layer with raw counts (``None``: ``adata.X``).
+    n_top_genes
+        Highly variable genes kept (``None``: all genes).
+    n_comps
+        Principal components (:func:`~metricscape.controls.pca`).
+    key_added
+        ``obsm`` key of the embedding.
+    """
+    import scanpy as sc
+
+    a = AnnData(adata.layers[layer].copy() if layer else adata.X.copy())
+    sc.pp.normalize_total(a, target_sum=1e4)
+    sc.pp.log1p(a)
+    if n_top_genes is not None and a.n_vars > n_top_genes:
+        sc.pp.highly_variable_genes(a, n_top_genes=n_top_genes, subset=True)
+    adata.obsm[key_added] = pca(a.X, n_comps=n_comps)
+
+
+def adt_pca(
+    adata: AnnData, protein_key: str = "protein_counts", n_comps: int = 30, key_added: str = "X_adt_pca"
+) -> None:
+    """Protein (ADT) embedding: centred log-ratio across cells per protein, then PCA.
+
+    The CLR is that of ``muon.prot.pp.clr`` (Seurat flavour, ``axis=0``):
+    ``log1p(x / exp(mean(log1p(x))))`` per protein.
+
+    Parameters
+    ----------
+    adata
+        Annotated data matrix; ``obsm[key_added]`` is added in place.
+    protein_key
+        ``obsm`` key of the protein counts (array or DataFrame).
+    n_comps
+        Principal components (:func:`~metricscape.controls.pca`).
+    key_added
+        ``obsm`` key of the embedding.
+    """
+    p = adata.obsm[protein_key]
+    x = np.asarray(p.to_numpy() if isinstance(p, pd.DataFrame) else p, dtype=np.float32)
+    x = np.log1p(x / np.exp(np.log1p(x).mean(axis=0, keepdims=True)))
+    adata.obsm[key_added] = pca(x, n_comps=n_comps)
+
+
+def joint_embedding(
+    adata: AnnData, reps: Iterable[str], weights: Iterable[float] | None = None, key_added: str = "X_joint"
+) -> None:
+    """Concatenate per-modality embeddings with a chosen weight per modality.
+
+    Each block is z-scored per dimension, divided by the square root of its dimension (total variance 1
+    whatever its width) and multiplied by ``sqrt(weight)``, so a block's share of the joint variance is
+    its weight and hence how much it drives Euclidean distances and kNN graphs.
+
+    Parameters
+    ----------
+    adata
+        Annotated data matrix; ``obsm[key_added]`` is added in place and the weights are recorded in
+        ``uns["joint_embedding"][key_added]``.
+    reps
+        ``obsm`` keys of the per-modality embeddings.
+    weights
+        Relative weight of each block, normalised to sum to 1 (default: equal).
+    key_added
+        ``obsm`` key of the joint embedding.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from anndata import AnnData
+    >>> import metricscape as ms
+    >>> rng = np.random.default_rng(0)
+    >>> adata = AnnData(np.zeros((100, 1)), obsm={"X_a": rng.normal(size=(100, 10)), "X_b": rng.normal(size=(100, 2))})
+    >>> ms.pp.joint_embedding(adata, ["X_a", "X_b"], weights=(0.8, 0.2))
+    >>> e = adata.obsm["X_joint"]
+    >>> round(e[:, :10].var(axis=0).sum() / e.var(axis=0).sum(), 2)
+    np.float64(0.8)
+    """
+    from sklearn.preprocessing import StandardScaler
+
+    reps = list(reps)
+    w = np.ones(len(reps)) if weights is None else np.asarray(list(weights), dtype=float)
+    w = w / w.sum()
+    blocks = []
+    for r, wi in zip(reps, w, strict=True):
+        e = StandardScaler().fit_transform(np.asarray(adata.obsm[r]))
+        blocks.append(e * np.sqrt(wi) / np.sqrt(e.shape[1]))
+    adata.obsm[key_added] = np.hstack(blocks)
+    adata.uns.setdefault("joint_embedding", {})[key_added] = {"reps": reps, "weights": w.tolist()}
+
+
+def stratified_subsample(
+    adata: AnnData, n: int, strata: Iterable[str] = ("batch", "cell_type"), min_per_group: int = 1, seed: int = 0
+) -> AnnData:
+    """Subsample that keeps the dataset's composition.
+
+    Each stratum (default batch x cell type) keeps its share of cells, at least ``min_per_group``.
+    Unlike :func:`~metricscape.sim.subsample_batches`, batch proportions are not changed, so it is a
+    preprocessing step (e.g. to make a large dataset tractable), not a perturbation.
+
+    Parameters
+    ----------
+    adata
+        Annotated data matrix.
+    n
+        Approximate number of cells to keep.
+    strata
+        ``obs`` columns defining the strata.
+    min_per_group
+        Minimum cells kept per non-empty stratum.
+    seed
+        Random seed.
+
+    Returns
+    -------
+    Subsampled copy.
+    """
+    rng = np.random.default_rng(seed)
+    groups = adata.obs.groupby(list(strata), observed=True).indices
+    frac = n / adata.n_obs
+    keep = [
+        rng.choice(idx, min(len(idx), max(min_per_group, int(round(frac * len(idx))))), replace=False)
+        for idx in groups.values()
+    ]
+    return adata[np.sort(np.concatenate(keep))].copy()
