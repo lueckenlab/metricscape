@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -214,7 +215,7 @@ def read_citeseq(
     if path.suffix == ".h5mu":
         import mudata as md
 
-        mdata = md.read_h5mu(path)
+        mdata: Any = md.read_h5mu(path)
         cells = mdata[rna_mod].obs_names.intersection(mdata[protein_mod].obs_names)
         adata = mdata[rna_mod][cells].copy()
         prot = mdata[protein_mod][cells]

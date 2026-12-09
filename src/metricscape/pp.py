@@ -509,7 +509,7 @@ def stratified_subsample(
     Subsampled copy.
     """
     rng = np.random.default_rng(seed)
-    groups = adata.obs.groupby(list(strata), observed=True).indices
+    groups = _obs(adata).groupby(list(strata), observed=True).indices
     frac = n / adata.n_obs
     keep = [
         rng.choice(idx, min(len(idx), max(min_per_group, int(round(frac * len(idx))))), replace=False)
