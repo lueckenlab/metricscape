@@ -28,15 +28,18 @@ Search spaces can be built in three ways:
    `sim.restrict_cell_types` (partial overlap), `sim.coarsen_labels` (granularity), `sim.pseudo_batches` (null),
    `sim.subset_by` (more, smaller datasets). Each records its parameters in `adata.uns["perturbation"]`, and
    `sim.evaluate_datasets` scores the perturbed AnnData objects with these parameters as covariates.
-3. **Simulated datasets** – `sim.simulate_dataset` returns an AnnData with known ground truth (imbalance, nested batch
-   effects, partial overlap, sub-types; perfectly integrated data in `obsm["X_true"]`), integrated by surrogates
-   (`sim.integrate`, `sim.overcorrect`, `sim.drift_islands`) and the
+3. **Simulated datasets** – `sim.simulate_dataset` returns unintegrated data with a known biological signal and
+   batch effect (`obsm["X_true"]`, `obsm["batch_shift"]`, `obsm["bio_shift"]`), plus `composition` for a
+   batch-specific cell type. Method surrogates with known quality act on the same cells: `sim.integrate` removes a
+   fraction of the batch effect, `sim.remove_biology` a fraction of the biology, and `sim.overcorrect` and
+   `sim.drift_islands` mimic failure modes. Datasets are scored with any `metric(adata, use_rep)` (e.g. `scib-metrics` wrappers) via `sim.simulate_space` +
+   `sim.evaluate_datasets` (or the shortcut `sim.evaluate_space`), optionally with the
    [OpenProblems control methods](https://github.com/openproblems-bio/task_batch_integration) (`metricscape.controls`,
-   using `scanpy` for PCA), then scored with any `metric(adata, use_rep)` (e.g. `scib-metrics` wrappers) via
-   `sim.simulate_space` + `sim.evaluate_datasets` (or the shortcut `sim.evaluate_space`). Method embeddings are kept
-   in each dataset's `obsm`.
+   using `scanpy` for PCA). Method embeddings are kept in each dataset's `obsm`.
 
 ```python
+from functools import partial
+
 import metricscape as ms
 
 # real benchmark results
@@ -47,9 +50,10 @@ ex.control_drift("batch_imbalance_gini")
 ex.scaled().pooled_response("batch_imbalance_gini")
 
 # simulated datasets scored by your metrics
-space = ms.sim.SearchSpace({"batch_imbalance": (0, 0.8), "group_effect": (0, 5)}).sample(30)
-sim = ms.sim.evaluate_space(space, {"ilisi": my_ilisi, "ari": my_ari})  # f(adata, use_rep) -> float
-ms.MetricExplorer(sim).control_drift("batch_imbalance")
+space = ms.sim.SearchSpace({"noise": (0.5, 4)}).sample(30)
+methods = {f"integrate_{s}": partial(ms.sim.integrate, strength=s) for s in (0, 0.5, 1)}
+sim = ms.sim.evaluate_space(space, {"ilisi": my_ilisi, "ari": my_ari}, methods)  # f(adata, use_rep) -> float
+ms.MetricExplorer(sim).response("noise")
 
 # OpenProblems controls on a real dataset, stored in adata.obsm["X_<control>"]
 ms.controls.run_controls(adata, batch_key="batch", label_key="cell_type", layer="normalized")
@@ -92,9 +96,9 @@ Choose from the options below to install metricscape:
 
 1. Install the latest development version:
 
-   ```bash
-   pip install git+https://github.com/lueckenlab/metricscape.git  # (or `uv add`)
-   ```
+    ```bash
+    pip install git+https://github.com/lueckenlab/metricscape.git  # (or `uv add`)
+    ```
 
 ## Release notes
 

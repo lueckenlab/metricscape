@@ -72,42 +72,6 @@ def test_batch_sizes_reach_gini(target):
     assert abs(ms.pp.gini(sizes) - target) < 0.02
 
 
-def test_simulate_dataset_structure():
-    adata = ms.sim.simulate_dataset(
-        n_cells=600, n_batches=4.0, n_cell_types=6, n_subtypes=2, n_groups=2, cell_type_overlap=0.5
-    )
-    assert isinstance(adata, ad.AnnData)
-    assert adata.shape == (600, 10)
-    assert set(adata.obsm) == {"X_true", "batch_shift"}
-    assert adata.uns["sim_params"]["n_cells"] == 600
-    per_batch = adata.obs.groupby("batch", observed=True)["cell_type"].nunique()
-    assert (per_batch == 3).all()
-    assert ms.pp.nesting(adata, "batch_group", "batch") == "1:n"
-    assert adata.obs["cell_type_fine"].nunique() > adata.obs["cell_type"].nunique()
-    np.testing.assert_allclose(ms.sim.integrate(adata), adata.obsm["X_true"], atol=1e-5)
-    np.testing.assert_allclose(ms.sim.integrate(adata, strength=0), adata.X, atol=1e-5)
-
-
-def test_nested_only_integration_keeps_group_effect():
-    adata = ms.sim.simulate_dataset(n_cells=400, n_groups=2, group_effect=10, batch_effect=1, seed=3)
-    resid = ms.sim.integrate(adata, nested_only=True) - adata.obsm["X_true"]
-    g = adata.obs["batch_group"].to_numpy()
-    assert np.allclose(resid[g == "group_0"].std(axis=0), 0, atol=1e-4)
-    assert np.linalg.norm(resid[g == "group_0"].mean(0) - resid[g == "group_1"].mean(0)) > 1
-
-
-def test_overcorrect_and_islands():
-    adata = ms.sim.simulate_dataset(n_cells=300)
-    idx = (adata.obs["cell_type"] == "ct_0").to_numpy()
-    collapsed = ms.sim.overcorrect(adata, strength=1)
-    assert np.allclose(collapsed[idx].std(axis=0), 0, atol=1e-5)
-    assert ms.sim.overcorrect(adata, use_rep=None, strength=0) == pytest.approx(np.asarray(adata.X))
-    islands = ms.sim.drift_islands(adata)
-    X = adata.obsm["X_true"][idx]
-    np.testing.assert_allclose(islands[idx] - islands[idx].mean(0), X - X.mean(0), atol=1e-4)
-    assert not np.allclose(ms.sim.drift_islands(adata, scale=100)[idx].mean(0), X.mean(0))
-
-
 def test_perturbations():
     obs = pd.DataFrame(
         {"batch": ["a"] * 500 + ["b"] * 300 + ["c"] * 200, "ct": list("xyz") * 333 + ["x"]},
@@ -140,38 +104,38 @@ def test_control_methods_on_anndata():
 
 @pytest.mark.filterwarnings("ignore::scipy.sparse.SparseEfficiencyWarning")  # scanpy kNN on duplicated points
 def test_evaluate_space_feeds_explorer():
-    space = ms.sim.SearchSpace({"batch_effect": (0, 8)}).grid(3)
+    space = ms.sim.SearchSpace({"noise": (1, 5)}).grid(3)
     scores = ms.sim.evaluate_space(space.assign(n_cells=150, n_dims=5), {"mixing": knn_mixing})
     assert {"oracle", "no_integration", "embed_cell_types", "shuffle_integration"} <= set(scores["method_id"])
     assert list(scores.columns[:3]) == ["dataset_id", "method_id", "metric_id"]
     ex = ms.MetricExplorer(scores)
     order = ex.control_ordering()
     assert order.loc["mixing", "negative"] > order.loc["mixing", "baseline"]
-    unint = scores[scores["method_id"] == "no_integration"].sort_values("batch_effect")["metric_value"].to_numpy()
-    oracle = scores[scores["method_id"] == "oracle"].sort_values("batch_effect")["metric_value"].to_numpy()
-    assert unint[-1] < oracle[-1]
+    unint = scores[scores["method_id"] == "no_integration"].sort_values("noise")["metric_value"].to_numpy()
+    oracle = scores[scores["method_id"] == "oracle"].sort_values("noise")["metric_value"].to_numpy()
+    assert (unint < oracle).all()
 
 
 def test_simulate_space_records_covariates():
-    space = ms.sim.SearchSpace({"batch_imbalance": (0, 0.5)}).grid(2).assign(n_cells=100)
+    space = ms.sim.SearchSpace({"noise": (1, 2)}).grid(2).assign(n_cells=100)
     datasets = ms.sim.simulate_space(space, seed=None)
     assert list(datasets) == ["sim_0", "sim_1"]
-    assert datasets["sim_1"].uns["search_space"] == {"batch_imbalance": 0.5, "n_cells": 100}
-    assert datasets["sim_1"].uns["sim_params"]["batch_imbalance"] == 0.5
+    assert datasets["sim_1"].uns["search_space"] == {"noise": 2, "n_cells": 100}
+    assert datasets["sim_1"].uns["sim_params"]["noise"] == 2
 
 
 def test_perturbation_records_accumulate():
-    adata = ms.sim.simulate_dataset(n_cells=400, n_cell_types=4, n_subtypes=2)
+    adata = ms.sim.simulate_dataset(n_cells=400, n_batches=4, cell_type_proportions=[0.25] * 4)
     sub = ms.sim.subsample_batches(adata, 0.3)
     sub = ms.sim.restrict_cell_types(sub, 0.5)
     ms.sim.pseudo_batches(sub, 2)
-    ms.sim.coarsen_labels(sub, {}, label_key="cell_type_fine")
+    ms.sim.coarsen_labels(sub, {}, label_key="cell_type")
     assert sub.uns["perturbation"] == {
         "batch_imbalance": 0.3,
         "cell_type_overlap": 0.5,
         "n_pseudo_batches": 2,
         "pseudo_batch_imbalance": 0.0,
-        "n_coarse_labels": sub.obs["cell_type_fine"].nunique(),
+        "n_coarse_labels": sub.obs["cell_type"].nunique(),
     }
     assert "perturbation" not in adata.uns  # original untouched
 
@@ -190,8 +154,119 @@ def test_evaluate_datasets_on_perturbed_anndata():
     assert not r.empty
 
 
+# --- simulate_dataset --------------------------------------------------------------------------
+
+
+def test_simulate_dataset_outputs():
+    adata = ms.sim.simulate_dataset(n_cells=500, n_batches=3, n_dims=8, seed=1)
+    assert adata.shape == (500, 8)
+    assert set(adata.obsm) == {"X_true", "batch_shift", "bio_shift"}
+    assert list(adata.obs.columns) == ["batch", "cell_type"]
+    assert adata.obs["batch"].nunique() == 3
+    assert adata.uns["sim_params"]["n_cells"] == 500
+    # X = biology + batch shift + noise, X_true = biology + noise
+    np.testing.assert_allclose(adata.X, adata.obsm["X_true"] + adata.obsm["batch_shift"], atol=1e-5)
+
+
+def test_simulate_dataset_proportions_are_exact():
+    adata = ms.sim.simulate_dataset(n_cells=1000, cell_type_proportions=[0.5, 0.25, 0.15, 0.1], seed=3)
+    assert adata.obs["cell_type"].value_counts().sort_index().tolist() == [500, 250, 150, 100]
+    with pytest.raises(ValueError, match="sum to 1"):
+        ms.sim.simulate_dataset(cell_type_proportions=[0.5, 0.2])
+
+
+def test_integrate_and_remove_biology():
+    adata = ms.sim.simulate_dataset(n_cells=400, seed=7)
+    true, batch_shift, bio_shift = (adata.obsm[k] for k in ("X_true", "batch_shift", "bio_shift"))
+    np.testing.assert_allclose(ms.sim.integrate(adata), true, atol=1e-5)
+    np.testing.assert_allclose(ms.sim.integrate(adata, strength=0), adata.X, atol=1e-5)
+    np.testing.assert_allclose(ms.sim.integrate(adata, strength=0.25), true + 0.75 * batch_shift, atol=1e-5)
+    # the two surrogates combine: 70% of the batch effect removed, 40% of the biology removed
+    adata.obsm["X_integrated"] = ms.sim.integrate(adata, strength=0.7)
+    emb = ms.sim.remove_biology(adata, strength=0.4, use_rep="X_integrated")
+    np.testing.assert_allclose(emb, true + 0.3 * batch_shift - 0.4 * bio_shift, atol=1e-5)
+    # with all biology removed, only noise (and the batch effect) is left: cell types sit on top of each other
+    noise_only = ms.sim.remove_biology(adata, use_rep="X_true")
+    centroids = pd.DataFrame(noise_only).groupby(adata.obs["cell_type"].to_numpy()).mean()
+    assert np.abs(centroids.to_numpy()).max() < 0.5
+
+
+def test_nested_only_integration_keeps_group_effect():
+    adata = ms.sim.simulate_dataset(n_cells=400, n_batches=4, seed=3)
+    sites = {"batch_0": "group_0", "batch_1": "group_0", "batch_2": "group_1", "batch_3": "group_1"}
+    adata.obs["batch_group"] = adata.obs["batch"].map(sites)
+    resid = ms.sim.integrate(adata, nested_only=True) - adata.obsm["X_true"]
+    g = adata.obs["batch_group"].to_numpy()
+    assert np.allclose(resid[g == "group_0"].std(axis=0), 0, atol=1e-4)
+    assert np.linalg.norm(resid[g == "group_0"].mean(0) - resid[g == "group_1"].mean(0)) > 1
+
+
+def test_overcorrect_and_islands():
+    adata = ms.sim.simulate_dataset(n_cells=300)
+    idx = (adata.obs["cell_type"] == "ct_0").to_numpy()
+    collapsed = ms.sim.overcorrect(adata, strength=1)
+    assert np.allclose(collapsed[idx].std(axis=0), 0, atol=1e-5)
+    assert ms.sim.overcorrect(adata, use_rep=None, strength=0) == pytest.approx(np.asarray(adata.X))
+    islands = ms.sim.drift_islands(adata)
+    X = adata.obsm["X_true"][idx]
+    np.testing.assert_allclose(islands[idx] - islands[idx].mean(0), X - X.mean(0), atol=1e-4)
+    assert not np.allclose(ms.sim.drift_islands(adata, scale=100)[idx].mean(0), X.mean(0))
+
+
 def test_surrogates_accept_sparse_features():
     adata = ms.sim.simulate_dataset(n_cells=100, n_dims=4)
     dense = ms.sim.overcorrect(adata, use_rep=None, strength=0.5)
     adata.X = sparse.csr_matrix(adata.X)
     np.testing.assert_allclose(ms.sim.overcorrect(adata, use_rep=None, strength=0.5), dense, atol=1e-5)
+
+
+@pytest.mark.parametrize("n_batches", [2, 3, 5])
+def test_simulate_dataset_equal_distances(n_batches):
+    adata = ms.sim.simulate_dataset(
+        n_cells=600,
+        n_batches=n_batches,
+        cell_type_proportions=[0.2, 0.2, 0.2, 0.2, 0.1, 0.1],
+        seed=2,
+    )
+
+    def pairwise_distances(rep, key):
+        centres = pd.DataFrame(adata.obsm[rep]).groupby(adata.obs[key].to_numpy()).first().to_numpy()
+        i, j = np.triu_indices(len(centres), k=1)
+        return np.linalg.norm(centres[i] - centres[j], axis=1)
+
+    np.testing.assert_allclose(pairwise_distances("bio_shift", "cell_type"), ms.sim.CELL_TYPE_DISTANCE, rtol=1e-5)
+    np.testing.assert_allclose(pairwise_distances("batch_shift", "batch"), ms.sim.BATCH_DISTANCE, rtol=1e-5)
+
+
+def test_simulate_dataset_too_many_types_for_dims():
+    with pytest.raises(ValueError, match="equidistant"):
+        ms.sim.simulate_dataset(n_dims=2, cell_type_proportions=[0.25] * 4)
+
+
+def test_simulate_dataset_composition():
+    def simulate(composition):
+        return ms.sim.simulate_dataset(n_cells=1000, n_batches=2, composition=composition, seed=4)
+
+    def ct3_share_in_batch_0(adata):  # ct_3 is the last cell type
+        return (adata.obs.loc[adata.obs["cell_type"] == "ct_3", "batch"] == "batch_0").mean()
+
+    none, half, full = simulate(0), simulate(0.5), simulate(1)
+    assert ct3_share_in_batch_0(none) == pytest.approx(0.5)
+    assert ct3_share_in_batch_0(half) == pytest.approx(0.75)
+    assert ct3_share_in_batch_0(full) == 1
+
+    # the other cell types stay evenly split
+    counts = pd.crosstab(full.obs["cell_type"], full.obs["batch"])
+    assert counts.loc[["ct_0", "ct_1", "ct_2"]].eq(150).all().all()
+
+    # raising composition only moves ct_3 cells into batch 0
+    moved = half.obs["batch"] != full.obs["batch"]
+    assert (half.obs.loc[moved, "cell_type"] == "ct_3").all()
+    assert (full.obs.loc[moved, "batch"] == "batch_0").all()
+
+
+def test_simulate_dataset_validation():
+    with pytest.raises(ValueError, match="Unknown structure"):
+        ms.sim.simulate_dataset(structure="trajectory")
+    with pytest.raises(ValueError, match="must be in"):
+        ms.sim.simulate_dataset(composition=2)
