@@ -243,30 +243,52 @@ def test_simulate_dataset_too_many_types_for_dims():
         ms.sim.simulate_dataset(n_dims=2, cell_type_proportions=[0.25] * 4)
 
 
-def test_simulate_dataset_composition():
-    def simulate(composition):
-        return ms.sim.simulate_dataset(n_cells=1000, n_batches=2, composition=composition, seed=4)
+def test_simulate_dataset_same_proportions_in_every_batch():
+    adata = ms.sim.simulate_dataset(n_cells=1000, n_batches=2, cell_type_proportions=[0.5, 0.5], seed=4)
+    counts = pd.crosstab(adata.obs["batch"], adata.obs["cell_type"])
+    assert counts.to_numpy().tolist() == [[250, 250], [250, 250]]
 
-    def ct3_share_in_batch_0(adata):  # ct_3 is the last cell type
-        return (adata.obs.loc[adata.obs["cell_type"] == "ct_3", "batch"] == "batch_0").mean()
 
-    none, half, full = simulate(0), simulate(0.5), simulate(1)
-    assert ct3_share_in_batch_0(none) == pytest.approx(0.5)
-    assert ct3_share_in_batch_0(half) == pytest.approx(0.75)
-    assert ct3_share_in_batch_0(full) == 1
+def test_simulate_dataset_proportions_per_batch():
+    adata = ms.sim.simulate_dataset(
+        n_cells=1200, n_batches=3, cell_type_proportions_per_batch=[[0.3, 0.7], [0.5, 0.5], [1, 0]], seed=4
+    )
+    counts = pd.crosstab(adata.obs["batch"], adata.obs["cell_type"])
+    assert counts.to_numpy().tolist() == [[120, 280], [200, 200], [400, 0]]  # equal batch sizes
 
-    # the other cell types stay evenly split
-    counts = pd.crosstab(full.obs["cell_type"], full.obs["batch"])
-    assert counts.loc[["ct_0", "ct_1", "ct_2"]].eq(150).all().all()
 
-    # raising composition only moves ct_3 cells into batch 0
-    moved = half.obs["batch"] != full.obs["batch"]
-    assert (half.obs.loc[moved, "cell_type"] == "ct_3").all()
-    assert (full.obs.loc[moved, "batch"] == "batch_0").all()
+def test_simulate_dataset_batch_imbalance_keeps_each_batch_mix():
+    adata = ms.sim.simulate_dataset(
+        n_cells=1000, n_batches=3, batch_imbalance=0.3, cell_type_proportions_per_batch=[[0.3, 0.7], [0.5, 0.5], [1, 0]]
+    )
+    sizes = adata.obs["batch"].value_counts().sort_index()
+    assert sizes.sum() == 1000 and sizes.is_monotonic_decreasing  # batch 0 largest
+    assert ms.pp.gini(sizes.to_numpy()) == pytest.approx(0.3, abs=0.01)
+    mix = pd.crosstab(adata.obs["batch"], adata.obs["cell_type"], normalize="index")
+    np.testing.assert_allclose(mix.to_numpy(), [[0.3, 0.7], [0.5, 0.5], [1, 0]], atol=0.01)
+    with pytest.raises(ValueError, match="batch_imbalance"):
+        ms.sim.simulate_dataset(batch_imbalance=1)
+
+
+def test_simulate_dataset_one_batch():
+    adata = ms.sim.simulate_dataset(n_cells=1000, n_batches=1, cell_type_proportions=[0.99, 0.01])
+    assert adata.obs["batch"].unique().tolist() == ["batch_0"]
+    assert adata.obs["cell_type"].value_counts().sort_index().tolist() == [990, 10]
+    assert not adata.obsm["batch_shift"].any()  # no batch effect with one batch
+
+
+def test_assign_batches_checks_counts():
+    groups = np.repeat([0, 1], [6, 4])
+    with pytest.raises(ValueError, match="group sizes"):
+        ms.sim.assign_batches(groups, [[3, 2], [3, 1]], rng=np.random.default_rng(0))
 
 
 def test_simulate_dataset_validation():
     with pytest.raises(ValueError, match="Unknown structure"):
         ms.sim.simulate_dataset(structure="trajectory")
-    with pytest.raises(ValueError, match="must be in"):
-        ms.sim.simulate_dataset(composition=2)
+    with pytest.raises(ValueError, match="not both"):
+        ms.sim.simulate_dataset(cell_type_proportions=[0.5, 0.5], cell_type_proportions_per_batch=[[1, 0], [0, 1]])
+    with pytest.raises(ValueError, match="one row per batch"):
+        ms.sim.simulate_dataset(n_batches=3, cell_type_proportions_per_batch=[[1, 0], [0, 1]])
+    with pytest.raises(ValueError, match="sum to 1"):
+        ms.sim.simulate_dataset(cell_type_proportions_per_batch=[[0.5, 0.4], [0.5, 0.5]])

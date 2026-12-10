@@ -29,8 +29,8 @@ Search spaces can be built in three ways:
    `sim.subset_by` (more, smaller datasets). Each records its parameters in `adata.uns["perturbation"]`, and
    `sim.evaluate_datasets` scores the perturbed AnnData objects with these parameters as covariates.
 3. **Simulated datasets** – `sim.simulate_dataset` returns unintegrated data with a known biological signal and
-   batch effect (`obsm["X_true"]`, `obsm["batch_shift"]`, `obsm["bio_shift"]`), plus `composition` for a
-   batch-specific cell type. Method surrogates with known quality act on the same cells: `sim.integrate` removes a
+   batch effect (`obsm["X_true"]`, `obsm["batch_shift"]`, `obsm["bio_shift"]`), plus
+   `cell_type_proportions_per_batch` to give batches different cell-type compositions. Method surrogates with known quality act on the same cells: `sim.integrate` removes a
    fraction of the batch effect, `sim.remove_biology` a fraction of the biology, and `sim.overcorrect` and
    `sim.drift_islands` mimic failure modes. Datasets are scored with any `metric(adata, use_rep)` (e.g. `scib-metrics` wrappers) via `sim.simulate_space` +
    `sim.evaluate_datasets` (or the shortcut `sim.evaluate_space`), optionally with the

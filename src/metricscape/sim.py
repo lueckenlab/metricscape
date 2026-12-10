@@ -257,22 +257,43 @@ STRUCTURES: dict[str, Callable[..., tuple[np.ndarray, dict[str, np.ndarray], np.
 }
 
 
-def assign_batches(groups: np.ndarray, n_batches: int, composition: float, rng: np.random.Generator) -> np.ndarray:
-    """Assign cells to batches, optionally moving the **last group** into batch 0.
+def _proportions_per_batch(cell_type_proportions, cell_type_proportions_per_batch, n_batches: int) -> np.ndarray:
+    """One row of cell-type proportions per batch, from either of the two arguments of :func:`simulate_dataset`."""
+    if cell_type_proportions is not None and cell_type_proportions_per_batch is not None:
+        raise ValueError("Give `cell_type_proportions` or `cell_type_proportions_per_batch`, not both.")
+    if cell_type_proportions_per_batch is None:
+        proportions = (0.3, 0.3, 0.3, 0.1) if cell_type_proportions is None else cell_type_proportions
+        table = np.tile(np.asarray(proportions, dtype=float), (n_batches, 1))
+        name = "cell_type_proportions"
+    else:
+        table = np.asarray(cell_type_proportions_per_batch, dtype=float)
+        name = "cell_type_proportions_per_batch"
+        if table.ndim != 2 or len(table) != n_batches:
+            raise ValueError(f"`{name}` needs one row per batch ({n_batches}), got shape {table.shape}.")
+    if table.ndim != 2 or (table < 0).any() or not np.allclose(table.sum(axis=1), 1):
+        raise ValueError(f"`{name}` must be non-negative and sum to 1 (per batch).")
+    return table
 
-    Every group is split evenly across batches. ``composition`` (0-1) then moves cells of the last group
-    (the highest group index) into batch 0, so that a share ``1 / n_batches + composition * (1 - 1 / n_batches)``
-    of them is there: at 0 they are evenly split, at 1 they are all in batch 0. The random numbers are drawn
-    before ``composition`` is used, so raising it only moves more of these cells and leaves all others in place.
+
+def _cell_counts_per_batch(n_cells: int, proportions_per_batch: np.ndarray, batch_imbalance: float) -> np.ndarray:
+    """Cells of each group in each batch (batches x groups), with sizes from ``batch_imbalance``."""
+    sizes = batch_sizes(n_cells, len(proportions_per_batch), batch_imbalance)
+    return np.array([_exact_counts(p, size) for p, size in zip(proportions_per_batch, sizes, strict=True)])
+
+
+def assign_batches(groups: np.ndarray, cell_counts_per_batch: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Assign cells to batches so that every batch gets the requested number of cells of each group.
+
+    The cells of each group are put in a random order and dealt out in that order: the first
+    ``cell_counts_per_batch[0, g]`` go to batch 0, the next ``cell_counts_per_batch[1, g]`` to batch 1, and so on.
 
     Parameters
     ----------
     groups
-        Integer group per cell (from a structure generator).
-    n_batches
-        Number of batches.
-    composition
-        How batch-specific the last group is, in ``[0, 1]``.
+        Integer group per cell (from a structure generator), ``0, 1, ...``.
+    cell_counts_per_batch
+        Number of cells of each group in each batch, shape ``(n_batches, n_groups)``. Its column sums
+        must equal the group sizes.
     rng
         Random generator.
 
@@ -285,28 +306,22 @@ def assign_batches(groups: np.ndarray, n_batches: int, composition: float, rng: 
     >>> import numpy as np
     >>> import metricscape as ms
     >>> groups = np.repeat([0, 1], [6, 4])
-    >>> ms.sim.assign_batches(groups, 2, composition=1.0, rng=np.random.default_rng(0))[groups == 1]
-    array([0, 0, 0, 0])
+    >>> batch = ms.sim.assign_batches(groups, [[3, 0], [3, 4]], rng=np.random.default_rng(0))
+    >>> batch[groups == 1]  # group 1 only in batch 1
+    array([1, 1, 1, 1])
     """
-    if not 0 <= composition <= 1:
-        raise ValueError(f"`composition` must be in [0, 1], got {composition}.")
     groups = np.asarray(groups)
-    n_batches = int(n_batches)
-    order = rng.random(len(groups))  # random order within each group, for the even split
-    move_order = rng.random(len(groups))  # which last-group cells move to batch 0 first
+    counts = np.asarray(cell_counts_per_batch, dtype=int)
+    group_sizes = np.bincount(groups, minlength=counts.shape[1])
+    if counts.ndim != 2 or len(group_sizes) != counts.shape[1] or (counts.sum(axis=0) != group_sizes).any():
+        raise ValueError(
+            f"`cell_counts_per_batch` must have one column per group, summing to the group sizes {group_sizes.tolist()}."
+        )
+    order = rng.random(len(groups))  # random order within each group
     batch = np.zeros(len(groups), dtype=int)
-    if n_batches == 1:
-        return batch
-
-    for g in np.unique(groups):
+    for g in range(counts.shape[1]):
         cells = np.flatnonzero(groups == g)
-        batch[cells] = _ranks(order[cells]) % n_batches
-
-    last = np.flatnonzero(groups == groups.max())
-    n_in_batch_0 = round((1 / n_batches + composition * (1 - 1 / n_batches)) * len(last))
-    in_batch_0 = _ranks(move_order[last]) < n_in_batch_0
-    other_batches = 1 + _ranks(order[last]) % (n_batches - 1)  # even split over batches 1, 2, ...
-    batch[last] = np.where(in_batch_0, 0, other_batches)
+        batch[cells] = np.repeat(np.arange(len(counts)), counts[:, g])[_ranks(order[cells])]
     return batch
 
 
@@ -314,11 +329,12 @@ def simulate_dataset(
     structure: str = "cell_type",
     n_cells: int = 1000,
     n_batches: int = 2,
+    batch_imbalance: float = 0.0,
     n_dims: int = 10,
     noise: float = 1.0,
-    composition: float = 0.0,
     seed: int | None = 0,
-    cell_type_proportions: tuple[float, ...] | list[float] = (0.3, 0.3, 0.3, 0.1),
+    cell_type_proportions: tuple[float, ...] | list[float] | None = None,
+    cell_type_proportions_per_batch: np.ndarray | list[list[float]] | None = None,
 ) -> AnnData:
     """Simulate unintegrated data with a known biological signal and a known batch effect.
 
@@ -338,15 +354,23 @@ def simulate_dataset(
         Biological structure, a key of :data:`STRUCTURES` (only ``"cell_type"`` for now).
     n_cells, n_batches, n_dims
         Sizes.
+    batch_imbalance
+        Gini coefficient of the batch sizes, in ``[0, 1)``: 0 = equal sizes, larger = batch 0 biggest,
+        then batch 1, ... (see :func:`batch_sizes`; the largest reachable value is ``(n_batches - 1) / n_batches``).
     noise
         Standard deviation of the per-cell noise.
-    composition
-        How batch-specific the last cell type is, in ``[0, 1]``: 0 = shared evenly by all batches,
-        1 = only in batch 0 (see :func:`assign_batches`).
     seed
         Random seed.
     cell_type_proportions
-        Proportion of each cell type; its length is the number of types (``"cell_type"`` only).
+        Proportion of each cell type, the same in every batch; its length is the number of types.
+        Default ``(0.3, 0.3, 0.3, 0.1)``.
+    cell_type_proportions_per_batch
+        Proportion of each cell type in each batch, one row per batch (rows sum to 1), e.g.
+        ``[[0.3, 0.7], [0.5, 0.5]]``. Use instead of ``cell_type_proportions`` to give batches different
+        cell-type compositions; a 0 makes a cell type absent from that batch. Needs one row per batch.
+
+    Batch sizes are set by ``batch_imbalance`` only, and each batch gets exactly its proportions (up to rounding),
+    so size and composition can be varied independently.
 
     Returns
     -------
@@ -373,20 +397,45 @@ def simulate_dataset(
     >>> expected = adata.obsm["X_true"] + 0.5 * adata.obsm["batch_shift"] - 0.5 * adata.obsm["bio_shift"]
     >>> bool(np.allclose(emb, expected, atol=1e-5))
     True
+
+    Batches with different cell-type compositions:
+
+    >>> import pandas as pd
+    >>> adata = ms.sim.simulate_dataset(n_cells=1000, cell_type_proportions_per_batch=[[0.3, 0.7], [0.5, 0.5]])
+    >>> pd.crosstab(adata.obs["batch"], adata.obs["cell_type"])
+    cell_type  ct_0  ct_1
+    batch
+    batch_0     150   350
+    batch_1     250   250
+
+    Complete confounding (each cell type only in its own batch) with imbalanced batches, so ``ct_1`` is also rare:
+
+    >>> adata = ms.sim.simulate_dataset(
+    ...     n_cells=1000, batch_imbalance=0.4, cell_type_proportions_per_batch=[[1, 0], [0, 1]]
+    ... )
+    >>> pd.crosstab(adata.obs["batch"], adata.obs["cell_type"])
+    cell_type  ct_0  ct_1
+    batch
+    batch_0     901     0
+    batch_1       0    99
     """
     params = dict(locals())
     if structure not in STRUCTURES:
         raise ValueError(f"Unknown structure {structure!r}; available: {sorted(STRUCTURES)}.")
+    if not 0 <= batch_imbalance < 1:
+        raise ValueError(f"`batch_imbalance` must be in [0, 1), got {batch_imbalance}.")
     n_cells, n_batches, n_dims = int(n_cells), int(n_batches), int(n_dims)
+    proportions_per_batch = _proportions_per_batch(cell_type_proportions, cell_type_proportions_per_batch, n_batches)
+    cell_counts_per_batch = _cell_counts_per_batch(n_cells, proportions_per_batch, batch_imbalance)
 
     # each part from its own stream of the seed
     bio_rng, batch_rng, offset_rng, noise_rng = (
         np.random.default_rng(s) for s in np.random.SeedSequence(seed).spawn(4)
     )
     biology, annotation, groups = STRUCTURES[structure](
-        n_cells, n_dims, bio_rng, cell_type_proportions=cell_type_proportions
+        n_cells, n_dims, bio_rng, cell_type_proportions=cell_counts_per_batch.sum(axis=0) / n_cells
     )
-    batch = assign_batches(groups, n_batches, composition, batch_rng)
+    batch = assign_batches(groups, cell_counts_per_batch, batch_rng)
     batch_shift = _simplex(n_batches, BATCH_DISTANCE, n_dims, offset_rng)[batch]
     cell_noise = noise_rng.normal(size=(n_cells, n_dims)) * noise
 
@@ -758,11 +807,11 @@ def evaluate_datasets(
     ... )
     >>> scores.round(2)[["dataset_id", "batch_imbalance", "method_id", "metric_value"]]
           dataset_id  batch_imbalance     method_id  metric_value
-    0  imbalance_0.0              0.0        oracle          0.76
+    0  imbalance_0.0              0.0        oracle          0.75
     1  imbalance_0.0              0.0  unintegrated          0.00
-    2  imbalance_0.3              0.3        oracle          0.68
-    3  imbalance_0.3              0.3  unintegrated          0.00
-    4  imbalance_0.6              0.6        oracle          0.34
+    2  imbalance_0.3              0.3        oracle          0.65
+    3  imbalance_0.3              0.3  unintegrated          0.01
+    4  imbalance_0.6              0.6        oracle          0.35
     5  imbalance_0.6              0.6  unintegrated          0.05
 
     Embeddings stay in the AnnData objects:
@@ -853,12 +902,12 @@ def evaluate_space(
     ... )
     >>> scores.round(2)[["dataset_id", "noise", "method_id", "metric_value"]]
       dataset_id  noise     method_id  metric_value
-    0      sim_0    1.0        oracle          0.49
+    0      sim_0    1.0        oracle          0.51
     1      sim_0    1.0  unintegrated          0.00
-    2      sim_1    3.0        oracle          0.52
-    3      sim_1    3.0  unintegrated          0.21
-    4      sim_2    5.0        oracle          0.51
-    5      sim_2    5.0  unintegrated          0.36
+    2      sim_1    3.0        oracle          0.49
+    3      sim_1    3.0  unintegrated          0.22
+    4      sim_2    5.0        oracle          0.50
+    5      sim_2    5.0  unintegrated          0.35
     """
     return evaluate_datasets(simulate_space(space, simulate, seed), metrics, methods)
 
@@ -901,7 +950,7 @@ def subsample_batches(adata: AnnData, imbalance: float, batch_key: str = "batch"
     0.0
     >>> sub = ms.sim.subsample_batches(adata, imbalance=0.5)
     >>> sub.n_obs
-    368
+    365
     >>> round(ms.pp.gini(sub.obs["batch"].value_counts()), 2)
     0.5
     >>> sub.uns["perturbation"]
@@ -997,9 +1046,9 @@ def restrict_cell_types(
     >>> pd.crosstab(sub.obs["batch"], sub.obs["cell_type"])
     cell_type  ct_0  ct_1  ct_2  ct_3
     batch
-    batch_0      84    84     0     0
-    batch_1      83     0    83     0
-    batch_2       0    83    83    82
+    batch_0      84    84    83     0
+    batch_1       0    83     0    83
+    batch_2      84    83     0     0
     >>> sub.uns["perturbation"]
     {'cell_type_overlap': 0.5}
     """

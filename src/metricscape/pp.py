@@ -367,15 +367,15 @@ def dataset_features(
     >>> data.obs["site"] = data.obs["batch"].map({"batch_0": "s0", "batch_1": "s1", "batch_2": "s0", "batch_3": "s1"})
     >>> feats = ms.pp.dataset_features(data, nesting_keys=["site"])
     >>> pd.Series(feats)
-    n_cells                             461
+    n_cells                             436
     n_genes                              10
     n_batches                             4
     n_cell_types                          5
-    batch_imbalance_gini           0.501627
-    batch_imbalance_cv             0.973027
-    cell_type_imbalance_gini       0.281128
-    cells_per_cell_type                92.2
-    cell_type_overlap                  0.65
+    batch_imbalance_gini           0.510321
+    batch_imbalance_cv             1.035255
+    cell_type_imbalance_gini       0.294495
+    cells_per_cell_type                87.2
+    cell_type_overlap                   0.6
     n_batch_specific_cell_types           1
     n_isolated_labels                     1
     nesting_site                        1:n
