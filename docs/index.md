@@ -7,6 +7,7 @@
 :maxdepth: 1
 
 notebooks/tutorial
+notebooks/metric_axioms
 api.md
 changelog.md
 contributing.md
