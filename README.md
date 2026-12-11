@@ -9,12 +9,12 @@
 A package for **exploratory analysis of benchmark metrics over a real or simulated search space**,
 generalising the analyses from the `ba_interpretable_opsca` thesis notebooks (OpenProblems batch integration).
 
-A *search space* is a set of points (datasets) described by covariates such as batch imbalance. It can be real
+A _search space_ is a set of points (datasets) described by covariates such as batch imbalance. It can be real
 (dataset metadata, `pp.dataset_features`) or simulated (`metricscape.sim`). Over it you can ask:
 
 - `tl.metric_response` / `tl.pooled_response` / `tl.mixed_response` – does a metric drift with a covariate? Per-method
   fits report FDR, the R²/p-value criteria of the thesis and Cook's distance to flag single-dataset trends.
-- `tl.control_drift` – does a metric drift for *controls*, whose quality is fixed? Then the drift is a metric artefact.
+- `tl.control_drift` – does a metric drift for _controls_, whose quality is fixed? Then the drift is a metric artefact.
 - `tl.control_separation` / `tl.control_ordering` – does a metric rank positive controls above negative controls?
 - `tl.metric_correlation` / `tl.rank_agreement` / `tl.metric_feature_correlation` – redundancy and confounding.
 - `pp.scale_by_controls` – rescale scores to the per-dataset control range before comparing datasets.
@@ -28,13 +28,24 @@ Search spaces can be built in three ways:
    `sim.restrict_cell_types` (partial overlap), `sim.coarsen_labels` (granularity), `sim.pseudo_batches` (null),
    `sim.subset_by` (more, smaller datasets). Each records its parameters in `adata.uns["perturbation"]`, and
    `sim.evaluate_datasets` scores the perturbed AnnData objects with these parameters as covariates.
-3. **Simulated datasets** – `sim.simulate_dataset` returns a simulated integrated embedding with known ground truth,
-   controlled by two knobs: `bio_signal` (0 = no cell-type structure, 1 = cell types separated) and `batch_removal`
-   (0 = batches separated, 1 = perfectly mixed), plus `composition` for a batch-specific cell type. Datasets are
-   scored with any `metric(adata, use_rep)` (e.g. `scib-metrics` wrappers) via `sim.simulate_space` +
-   `sim.evaluate_datasets` (or the shortcut `sim.evaluate_space`), optionally with the
+3. **Simulated datasets** – `sim.simulate_dataset` returns a dataset with known ground truth: the uncorrected data in
+   `X`, the batch-free truth (biology + optional cell cycle + noise) in `obsm["X_true"]` and the batch effect in
+   `obsm["batch_shift"]`. Cell types are equidistant, a lineage `"hierarchy"` or a `"trajectory"`; batch imbalance,
+   batch effect strength and a batch-specific cell type (`composition`) are set directly. Method surrogates of known
+   quality are built from these parts: `sim.integrate(strength=...)` removes part of the batch effect,
+   `sim.attenuate_biology(strength=...)` removes part of the biology, `sim.overcorrect` and `sim.drift_islands`
+   distort it. Datasets are scored with any `metric(adata, use_rep)` (e.g. `scib-metrics` wrappers) via
+   `sim.simulate_space` + `sim.evaluate_datasets` (or the shortcut `sim.evaluate_space`), optionally with the
    [OpenProblems control methods](https://github.com/openproblems-bio/task_batch_integration) (`metricscape.controls`,
    using `scanpy` for PCA). Method embeddings are kept in each dataset's `obsm`.
+
+**Axiom checks** – `metricscape.eval` has one `is_<criterion>` function per desirable metric property (anonymity,
+label and batch clones, symmetry, homogeneity, IIA, consistency, monotonicity, Pareto, global structure, isometry,
+scale, dimension, density, hyperparameters, batch weighting). Each check returns a pass/fail with a graded
+violation and, on failure, a counterexample; `eval.run_checks` repeats them over random scenarios. The
+[metric axioms notebook](docs/notebooks/metric_axioms.ipynb) runs them for NMI, ARI, cLISI, iLISI, kBET, BRAS,
+cell cycle conservation and sBEE, and [metric_axioms_proofs.md](docs/metric_axioms_proofs.md) proves the
+axioms that hold for every input.
 
 ```python
 import metricscape as ms
@@ -47,9 +58,13 @@ ex.control_drift("batch_imbalance_gini")
 ex.scaled().pooled_response("batch_imbalance_gini")
 
 # simulated datasets scored by your metrics
-space = ms.sim.SearchSpace({"bio_signal": (0, 1), "batch_removal": (0, 1)}).sample(30)
+space = ms.sim.SearchSpace({"batch_imbalance": (0, 0.5), "batch_effect": (0.5, 2)}).sample(30)
 sim = ms.sim.evaluate_space(space, {"ilisi": my_ilisi, "ari": my_ari})  # f(adata, use_rep) -> float
-ms.MetricExplorer(sim).response("batch_removal")
+ms.MetricExplorer(sim).control_drift("batch_imbalance")
+
+# does a metric satisfy an axiom? (with a counterexample if not)
+res = ms.eval.is_symmetric(my_ilisi, "batch")
+res.passed, res.violation, res.counterexample["text"] if res.counterexample else None
 
 # OpenProblems controls on a real dataset, stored in adata.obsm["X_<control>"]
 ms.controls.run_controls(adata, batch_key="batch", label_key="cell_type", layer="normalized")
