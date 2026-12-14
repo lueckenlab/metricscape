@@ -28,7 +28,7 @@ DEFAULT_SIM: dict[str, Any] = {"n_cells": 800, "n_batches": 3, "n_dims": 10, "no
 class CheckResult:
     """Outcome of one axiom check for one metric.
 
-    Attributes
+    Parameters
     ----------
     criterion
         Name of the axiom.
@@ -74,7 +74,7 @@ class CheckResult:
 
 
 def simulate(sim_params: Mapping[str, Any] | None, seed: int | None, **overrides) -> AnnData:
-    """Simulated dataset with :data:`DEFAULT_SIM`, updated by ``sim_params`` and ``overrides``.
+    """Simulated dataset with :data:`~metricscape.eval.DEFAULT_SIM`, updated by ``sim_params`` and ``overrides``.
 
     The batch imbalance is capped at 80% of the largest Gini coefficient ``n`` batches can have, ``(n - 1) / n``, so
     that no batch is (nearly) empty; the value used is in ``adata.uns["sim_params"]["batch_imbalance"]``.

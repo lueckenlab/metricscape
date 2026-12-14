@@ -9,7 +9,7 @@ This page states precisely what is proven about the integration metrics and what
 5. the counterexamples, each with a short explanation.
 
 The informal proofs are in [metric_axioms_proofs.md](metric_axioms_proofs.md) and the Lean code is in
-[`lean/`](../lean/README.md).
+[`lean/`](https://github.com/lueckenlab/metricscape/tree/main/lean).
 
 ## 1 Objects
 
@@ -41,24 +41,24 @@ form and implies that the check passes for every simulation and every tolerance.
 Each axiom is a perturbation $T$ and a version. "Candidates" means `standard_candidates` (oracle, partial,
 unintegrated, half_biology, no_biology) unless stated otherwise.
 
-| axiom | perturbation $T$ | version and requirement |
-| --- | --- | --- |
-| anonymity | random $\pi \in S_n$: $(x, \ell, b, z) \mapsto (x \circ \pi, \ell \circ \pi, b \circ \pi, z \circ \pi)$ | strong |
-| label clones | one type $t$, its cells split at random into $t', t''$; $x, b, z$ unchanged | strong |
-| batch clones | one batch split at random into two labels; $x, \ell, z$ unchanged | weak |
-| symmetry (batch) | simulate with batch effect 0, so the batch labels are random (imbalanced sizes) | every candidate must reach the maximum 1: $\max(1 - \min_c s_c,\ \max_c s_c - \min_c s_c) \le 0.05$ |
-| symmetry (bio) | permute $\ell$ and the S/G2M scores across cells by a random $\pi$; $x$ unchanged | all candidates tie: $\max_c s_c - \min_c s_c \le 0.05$ |
-| homogeneity | $I' = \{1,\dots,m\} \times I$, $m = 2$; every copy $(k, i)$ carries $x_i, \ell_i, b_i, z_i$ | weak |
-| IIA | two datasets with the same batch-free data $x^\ast$: the last type is shared by all batches ($D_0$) or only in `batch_0` ($D_1$). Candidates: oracle $= x^\ast$, and merged $=$ $x^\ast$ with the last type translated onto the centroid of the first. | $g_j = s_{\text{merged}}(D_j) - s_{\text{oracle}}(D_j)$; $V = \max(0, g_1 - g_0) \le \tau$ |
-| consistency | two lineages $I = I_1 \sqcup I_2$; two extra candidates integrate one lineage well and the other poorly | if $s_a(D\vert_{I_k}) - s_b(D\vert_{I_k}) > \tau$ for both $k$, then $s_b(D) - s_a(D) \le \tau$ |
-| monotonicity | a family $x_q$, $q \in \{0, .25, .5, .75, 1\}$, removing more batch effect (batch metrics) or keeping more biology (bio metrics), at imbalance 0 and 0.5 | $s(x_q)$ non-decreasing in $q$, up to $\tau$ |
-| Pareto | candidates plus controls (no_integration, shuffle_integration, shuffle_integration_by_cell_type) | $\max_{c \ne \text{oracle}} s_c - s_{\text{oracle}} \le \tau$ |
-| global structure | drift_islands: $x_i \mapsto x_i + u_{\ell_i}$, a random translation per cell type (clusters and their mixing kept) | bio: $s_{\text{oracle}} - s_{\text{drift}} > \tau$ (must notice). Batch: $\lvert s_{\text{oracle}} - s_{\text{drift}}\rvert \le \tau$ |
-| isometry | $x \mapsto Qx + t$, $Q$ a random orthogonal matrix, $\lVert t \rVert = 20$ | strong |
-| scale | $x \mapsto c\,x$, $c = 10$ | strong |
-| dimension | $x \mapsto (x, \varepsilon) \in \mathbb{R}^{d+m}$, $\varepsilon \sim \mathcal{N}(0, \sigma^2 I_m)$, $m \in \{40, 190\}$, on `diverse_candidates` | weak, worst $m$ |
-| density | the largest type is spread by a factor 2 about its centre; the dataset and candidates are rebuilt | weak |
-| hyperparameters | the metric's own setting $p$ varied (e.g. $k$); `diverse_candidates` | weak, between every pair of settings |
+| axiom            | perturbation $T$                                                                                                                                                                                                                                       | version and requirement                                                                                                               |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| anonymity        | random $\pi \in S_n$: $(x, \ell, b, z) \mapsto (x \circ \pi, \ell \circ \pi, b \circ \pi, z \circ \pi)$                                                                                                                                                | strong                                                                                                                                |
+| label clones     | one type $t$, its cells split at random into $t', t''$; $x, b, z$ unchanged                                                                                                                                                                            | strong                                                                                                                                |
+| batch clones     | one batch split at random into two labels; $x, \ell, z$ unchanged                                                                                                                                                                                      | weak                                                                                                                                  |
+| symmetry (batch) | simulate with batch effect 0, so the batch labels are random (imbalanced sizes)                                                                                                                                                                        | every candidate must reach the maximum 1: $\max(1 - \min_c s_c,\ \max_c s_c - \min_c s_c) \le 0.05$                                   |
+| symmetry (bio)   | permute $\ell$ and the S/G2M scores across cells by a random $\pi$; $x$ unchanged                                                                                                                                                                      | all candidates tie: $\max_c s_c - \min_c s_c \le 0.05$                                                                                |
+| homogeneity      | $I' = \{1,\dots,m\} \times I$, $m = 2$; every copy $(k, i)$ carries $x_i, \ell_i, b_i, z_i$                                                                                                                                                            | weak                                                                                                                                  |
+| IIA              | two datasets with the same batch-free data $x^\ast$: the last type is shared by all batches ($D_0$) or only in `batch_0` ($D_1$). Candidates: oracle $= x^\ast$, and merged $=$ $x^\ast$ with the last type translated onto the centroid of the first. | $g_j = s_{\text{merged}}(D_j) - s_{\text{oracle}}(D_j)$; $V = \max(0, g_1 - g_0) \le \tau$                                            |
+| consistency      | two lineages $I = I_1 \sqcup I_2$; two extra candidates integrate one lineage well and the other poorly                                                                                                                                                | if $s_a(D\vert_{I_k}) - s_b(D\vert_{I_k}) > \tau$ for both $k$, then $s_b(D) - s_a(D) \le \tau$                                       |
+| monotonicity     | a family $x_q$, $q \in \{0, .25, .5, .75, 1\}$, removing more batch effect (batch metrics) or keeping more biology (bio metrics), at imbalance 0 and 0.5                                                                                               | $s(x_q)$ non-decreasing in $q$, up to $\tau$                                                                                          |
+| Pareto           | candidates plus controls (no_integration, shuffle_integration, shuffle_integration_by_cell_type)                                                                                                                                                       | $\max_{c \ne \text{oracle}} s_c - s_{\text{oracle}} \le \tau$                                                                         |
+| global structure | drift_islands: $x_i \mapsto x_i + u_{\ell_i}$, a random translation per cell type (clusters and their mixing kept)                                                                                                                                     | bio: $s_{\text{oracle}} - s_{\text{drift}} > \tau$ (must notice). Batch: $\lvert s_{\text{oracle}} - s_{\text{drift}}\rvert \le \tau$ |
+| isometry         | $x \mapsto Qx + t$, $Q$ a random orthogonal matrix, $\lVert t \rVert = 20$                                                                                                                                                                             | strong                                                                                                                                |
+| scale            | $x \mapsto c\,x$, $c = 10$                                                                                                                                                                                                                             | strong                                                                                                                                |
+| dimension        | $x \mapsto (x, \varepsilon) \in \mathbb{R}^{d+m}$, $\varepsilon \sim \mathcal{N}(0, \sigma^2 I_m)$, $m \in \{40, 190\}$, on `diverse_candidates`                                                                                                       | weak, worst $m$                                                                                                                       |
+| density          | the largest type is spread by a factor 2 about its centre; the dataset and candidates are rebuilt                                                                                                                                                      | weak                                                                                                                                  |
+| hyperparameters  | the metric's own setting $p$ varied (e.g. $k$); `diverse_candidates`                                                                                                                                                                                   | weak, between every pair of settings                                                                                                  |
 
 ## 3 Metrics as computed
 
@@ -128,7 +128,7 @@ Each result has two layers, and only the second is machine-checked.
 - **Modelling (read from the source, not proven).** Each Python implementation is a function of the form the
   theorem talks about. For example: "iLISI does not read $\ell$", "kBET reads $x$ only through the kNN
   indices", "NMI/ARI are a function of the distance matrix and $\ell$". These claims come from reading
-  scib-metrics 0.6.3 (the table *What each metric reads* in the proofs page). They are not verified against the
+  scib-metrics 0.6.3 (the table _What each metric reads_ in the proofs page). They are not verified against the
   Python code.
 - **Mathematics (proven in Lean 4 + Mathlib, no `sorry`).** Given that form, the score is invariant. The only
   axioms used are Lean's standard ones: `propext`, `Classical.choice`, `Quot.sound`.
@@ -149,7 +149,7 @@ Throughout, $D$ is an arbitrary dataset, of any size and any embedding.
 **Theorem L (label clones), for iLISI, kBET and cell cycle.**
 Suppose $M$ does not depend on $\ell$, i.e. $M(D[\ell := \ell']) = M(D)$ for all $\ell'$. Then
 $M(T_{\text{label clones}} D) = M(D)$.
-*Proof.* Splitting a type only replaces $\ell$. ∎
+_Proof._ Splitting a type only replaces $\ell$. ∎
 Lean: `labelClones_invariant`, `ignoresCellType_of_factor`.
 
 **Theorem B (batch clones and IIA), for NMI, ARI and cLISI.**
@@ -158,24 +158,24 @@ Suppose $M$ does not depend on $b$. Then:
 - (i) $M(T_{\text{batch clones}} D) = M(D)$.
 - (ii) In the IIA set-up, if both datasets share $x^\ast$, $\ell$ and $z$, and "merged" is a function of $(x^\ast, \ell)$ alone, then $g_0 = g_1$ and the IIA violation is $0$.
 
-*Proof.* Both datasets of (ii) differ only in $b$, so each candidate gets the same score in both. ∎
+_Proof._ Both datasets of (ii) differ only in $b$, so each candidate gets the same score in both. ∎
 Lean: `batchClones_invariant`, `IIASetup.violation_eq_zero`.
-*Modelling:* the simulator draws $x^\ast$ from random streams separate from the batch assignment.
+_Modelling:_ the simulator draws $x^\ast$ from random streams separate from the batch assignment.
 
 **Theorem P (anonymity), for cLISI, iLISI, kBET, BRAS, sBEE and cell cycle.**
 Let $\pi$ be any permutation of $I$. Two forms are covered.
 
 - (a) **Local scores.** $M(D) = \text{agg}\big(\{\!\{ \Phi(\text{lab}_i, \text{view}_i, \text{counts}) : i \in I \}\!\}\big)$, where:
-  - $\text{lab}_i = (\ell_i, b_i, z_i)$;
-  - $\text{view}_i = \{\!\{ (\delta(x_i, x_j), \text{lab}_j) : j \ne i \}\!\}$ is the multiset of distances to and labels of the other cells;
-  - counts is the multiset of all labels;
-  - $\Phi$, agg and $\delta$ are arbitrary.
+    - $\text{lab}_i = (\ell_i, b_i, z_i)$;
+    - $\text{view}_i = \{\!\{ (\delta(x_i, x_j), \text{lab}_j) : j \ne i \}\!\}$ is the multiset of distances to and labels of the other cells;
+    - counts is the multiset of all labels;
+    - $\Phi$, agg and $\delta$ are arbitrary.
 
-  Then $M(\pi D) = M(D)$. This form covers LISI, kBET, BRAS and sBEE: each cell's value depends on its own labels and on what it "sees", and the score aggregates the multiset of these values. Lean: `localScore_permute`.
+    Then $M(\pi D) = M(D)$. This form covers LISI, kBET, BRAS and sBEE: each cell's value depends on its own labels and on what it "sees", and the score aggregates the multiset of these values. Lean: `localScore_permute`.
 - (b) **Row multisets.** $M(D) = G(\{\!\{ (x_i, \text{lab}_i) : i \in I \}\!\})$ for any $G$. Then $M(\pi D) = M(D)$. This covers cell cycle: PCA and least squares per batch depend only on the multiset of rows. Lean: `rowScore_permute`.
 
-*Proof.* The multisets are equal, because $\pi$ only reorders them. ∎
-*Not covered:* NMI and ARI. Leiden depends on node order, so their score is not a function of these multisets.
+_Proof._ The multisets are equal, because $\pi$ only reorders them. ∎
+_Not covered:_ NMI and ARI. Leiden depends on node order, so their score is not a function of these multisets.
 
 **Theorem I (isometry), for NMI, ARI, cLISI, iLISI, kBET, sBEE and cell cycle.**
 Let $f(x) = Qx + t$ be an affine isometry of $E$.
@@ -183,30 +183,30 @@ Let $f(x) = Qx + t$ be an affine isometry of $E$.
 - (a) The Euclidean distance matrix is unchanged: $d(f x_i, f x_j) = d(x_i, x_j)$. Hence every $M$ of the form $F(\text{distance matrix}, \text{labels})$ is unchanged. This covers kNN lists, UMAP graphs, Leiden (A4), LISI, kBET, and the sBEE distance medians. Lean: `distMatrix_isometry`, `distScore_isometry`, `localScore_isometry`.
 - (b) Within any subset $S$ of cells (a batch), the centred rows satisfy $f(x_i) - \overline{f(x)}_S = Q\,(x_i - \bar x_S)$. Hence the centred Gram matrix $G_{ij} = \langle x_i - \bar x_S, x_j - \bar x_S \rangle$ is unchanged. Every $M$ that reads the embedding only through the per-batch centred Gram matrices is unchanged. Lean: `centeredOn_isometry`, `gramOn_isometry`, `gramScore_isometry`.
 
-*Modelling for cell cycle:* PCA scores and variances are functions of the centred Gram matrix: up to sign, $u_j$ is the $j$-th eigenvector of $G$ times $\sqrt{\text{eigenvalue}}$, and A2 makes it unique. $R^2$ does not see the sign. ∎
-*Not covered:* BRAS. Cosine distance is not a function of Euclidean distances: a translation changes the angles at the origin.
+_Modelling for cell cycle:_ PCA scores and variances are functions of the centred Gram matrix: up to sign, $u_j$ is the $j$-th eigenvector of $G$ times $\sqrt{\text{eigenvalue}}$, and A2 makes it unique. $R^2$ does not see the sign. ∎
+_Not covered:_ BRAS. Cosine distance is not a function of Euclidean distances: a translation changes the angles at the origin.
 
 **Theorem S (scale), for all eight metrics.** Let $c > 0$ and $x \mapsto c x$.
 
 - **Distances:** $d \mapsto c\,d$ (`distMatrix_scale`). The neighbour rank of $j$ for $i$, $|\{l : d_{il} < d_{ij}\}|$, is unchanged, so every kNN set is unchanged (`rank_scale`, `knn_scale`). This settles kBET and the JSD part of sBEE.
 - **UMAP:**
-  - If $\rho$ is the smallest positive distance, then $c\rho$ is the smallest positive scaled distance (`isRho_scale`).
-  - $w(c\rho, c\sigma, c d) = w(\rho, \sigma, d)$ (`umapW_scale`).
-  - Hence if $\sigma$ solves the calibration for $d$ and the calibration for $c\,d$ has the unique root $\sigma'$ (A3), then $\sigma' = c\sigma$ (`sigma_scale`).
-  - The lower bound scales too (`sigmaFloor_scale`).
-  - Every membership is unchanged (`umap_memberships_scale`), so is the graph, and by A4 so are the Leiden partitions, NMI and ARI.
+    - If $\rho$ is the smallest positive distance, then $c\rho$ is the smallest positive scaled distance (`isRho_scale`).
+    - $w(c\rho, c\sigma, c d) = w(\rho, \sigma, d)$ (`umapW_scale`).
+    - Hence if $\sigma$ solves the calibration for $d$ and the calibration for $c\,d$ has the unique root $\sigma'$ (A3), then $\sigma' = c\sigma$ (`sigma_scale`).
+    - The lower bound scales too (`sigmaFloor_scale`).
+    - Every membership is unchanged (`umap_memberships_scale`), so is the graph, and by A4 so are the Leiden partitions, NMI and ARI.
 - **LISI:**
-  - $p_j(\beta/c;\, c\,d) = p_j(\beta;\, d)$ (`lisiP_scale`), and the same holds for the entropy (`lisiEntropy_scale`).
-  - Under A3 the recalibrated precision is $\beta' = \beta/c$ (`beta_scale`).
-  - The Simpson index is unchanged (`simpson_scale`), hence so is every LISI.
+    - $p_j(\beta/c;\, c\,d) = p_j(\beta;\, d)$ (`lisiP_scale`), and the same holds for the entropy (`lisiEntropy_scale`).
+    - Under A3 the recalibrated precision is $\beta' = \beta/c$ (`beta_scale`).
+    - The Simpson index is unchanged (`simpson_scale`), hence so is every LISI.
 - **BRAS:** $\delta(cx, cy) = \delta(x, y)$ (`cosDist_smul`), so every cosine local score is unchanged (`localScore_cos_scale`).
 - **sBEE:** $\operatorname{median}(c\,s) = c \operatorname{median}(s)$, with the NumPy convention for even sizes (`median_scale`). Hence the ratio of two medians is unchanged (`medianRatio_scale`).
 - **Cell cycle:**
-  - The scatter matrix scales by $c^2$ (`scatter_smul`), with the same eigenvectors (`eigen_smul`).
-  - The PC scores scale by $c$ (`pcScore_smul`).
-  - The weights $\lambda_j/\sum \lambda$ are unchanged by a common factor (`pcWeight_smul`).
-  - $R^2(c\,y) = R^2(y)$ for any linear least-squares hat map (`rsq_smul`).
-  - Hence $V$ is unchanged (`weightedR2_scale`). "Before" uses the unscaled data and is unchanged anyway. ∎
+    - The scatter matrix scales by $c^2$ (`scatter_smul`), with the same eigenvectors (`eigen_smul`).
+    - The PC scores scale by $c$ (`pcScore_smul`).
+    - The weights $\lambda_j/\sum \lambda$ are unchanged by a common factor (`pcWeight_smul`).
+    - $R^2(c\,y) = R^2(y)$ for any linear least-squares hat map (`rsq_smul`).
+    - Hence $V$ is unchanged (`weightedR2_scale`). "Before" uses the unscaled data and is unchanged anyway. ∎
 
 **Theorem H (homogeneity), for cell cycle.** Copy every cell $m \ge 1$ times. In each batch with $n_\beta \ge d$
 cells (A5):
@@ -232,23 +232,23 @@ So every per-batch score and their mean are unchanged. ∎
 
 ✓X = proven (theorem X). ✗ = refuted by a counterexample. ? = open.
 
-| axiom | NMI | ARI | cLISI | cell cycle | iLISI | kBET | BRAS | sBEE |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| anonymity | ✗ | ✗ | ✓P | ✓P | ✓P | ✓P | ✓P | ✓P |
-| label clones | ✗ | ✗ | ✗ | ✓L | ✓L | ✓L | ✗ | ✗ |
-| batch clones | ✓B | ✓B | ✓B | ? | ? | ? | ? | ? |
-| symmetry | ? | ? | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
-| homogeneity | ✗ | ✗ | ? | ✓H | ? | ? | ? | ? |
-| IIA | ✓B | ✓B | ✓B | ✗ | ? | ✗ | ✗ | ✗ |
-| consistency | ✗ | ✗ | ? | ✗ | ✗ | ? | ? | ? |
-| monotonicity | ? | ? | ? | ? | ? | ? | ? | ? |
-| Pareto | ? | ? | ? | ? | ✗ | ✗ | ✗ | ✗ |
-| global structure | ✗ | ✗ | ✗ | ? | ? | ✗ | ? | ? |
-| isometry | ✓I | ✓I | ✓I | ✓I | ✓I | ✓I | ✗ | ✓I |
-| scale | ✓S | ✓S | ✓S | ✓S | ✓S | ✓S | ✓S | ✓S |
-| dimension | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ? | ✗ |
-| density | ✗ | ✗ | ? | ? | ? | ? | ? | ? |
-| hyperparameters | ✗ | ✗ | ? | ✗ | ✗ | ✗ | ✗ | ✗ |
+| axiom            | NMI | ARI | cLISI | cell cycle | iLISI | kBET | BRAS | sBEE |
+| ---------------- | --- | --- | ----- | ---------- | ----- | ---- | ---- | ---- |
+| anonymity        | ✗   | ✗   | ✓P    | ✓P         | ✓P    | ✓P   | ✓P   | ✓P   |
+| label clones     | ✗   | ✗   | ✗     | ✓L         | ✓L    | ✓L   | ✗    | ✗    |
+| batch clones     | ✓B  | ✓B  | ✓B    | ?          | ?     | ?    | ?    | ?    |
+| symmetry         | ?   | ?   | ✗     | ✗          | ✗     | ✗    | ✗    | ✗    |
+| homogeneity      | ✗   | ✗   | ?     | ✓H         | ?     | ?    | ?    | ?    |
+| IIA              | ✓B  | ✓B  | ✓B    | ✗          | ?     | ✗    | ✗    | ✗    |
+| consistency      | ✗   | ✗   | ?     | ✗          | ✗     | ?    | ?    | ?    |
+| monotonicity     | ?   | ?   | ?     | ?          | ?     | ?    | ?    | ?    |
+| Pareto           | ?   | ?   | ?     | ?          | ✗     | ✗    | ✗    | ✗    |
+| global structure | ✗   | ✗   | ✗     | ?          | ?     | ✗    | ?    | ?    |
+| isometry         | ✓I  | ✓I  | ✓I    | ✓I         | ✓I    | ✓I   | ✗    | ✓I   |
+| scale            | ✓S  | ✓S  | ✓S    | ✓S         | ✓S    | ✓S   | ✓S   | ✓S   |
+| dimension        | ✗   | ✗   | ✗     | ✗          | ✗     | ✗    | ?    | ✗    |
+| density          | ✗   | ✗   | ?     | ?          | ?     | ?    | ?    | ?    |
+| hyperparameters  | ✗   | ✗   | ?     | ✗          | ✗     | ✗    | ✗    | ✗    |
 
 ## 6 Counterexamples and why they happen
 

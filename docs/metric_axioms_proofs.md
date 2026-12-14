@@ -4,7 +4,7 @@ The [metric axioms notebook](notebooks/metric_axioms.ipynb) searches for **count
 simulation can refute an axiom but never confirm it. This page proves the cases that hold for **every** input:
 a ✓ in the theory table of the notebook refers to one of the proofs below.
 
-Every proof is also formalised in Lean 4 with Mathlib, in [`lean/`](../lean/README.md); the README there maps each
+Every proof is also formalised in Lean 4 with Mathlib, in [`lean/`](https://github.com/lueckenlab/metricscape/tree/main/lean); the README there maps each
 proof to its theorems and says which steps are modelled rather than proven.
 
 Each proof is about the metric as the notebook computes it:
@@ -23,16 +23,16 @@ the form its check tests (see `metricscape.eval`).
 
 - **A1 Exact arithmetic.** No floating-point rounding.
 - **A2 General position.**
-  - No cell has two other cells at exactly the same distance, so every kNN list is unique, and so is its order by distance.
-  - Within each batch, the covariance matrix of the embedding has distinct eigenvalues.
+    - No cell has two other cells at exactly the same distance, so every kNN list is unique, and so is its order by distance.
+    - Within each batch, the covariance matrix of the embedding has distinct eigenvalues.
 
-  Continuous data satisfy both with probability 1.
+    Continuous data satisfy both with probability 1.
 - **A3 Exact calibration.** The two kernels are calibrated exactly:
-  - UMAP's bandwidths σᵢ, which weight the graph that Leiden clusters;
-  - LISI's precisions βᵢ.
+    - UMAP's bandwidths σᵢ, which weight the graph that Leiden clusters;
+    - LISI's precisions βᵢ.
 
-  Both are the exact roots of their calibration equations. The code stops a bisection at a tolerance of 1e-5,
-  so in practice the results agree only up to that tolerance. A3 is only needed for scale invariance.
+    Both are the exact roots of their calibration equations. The code stops a bisection at a tolerance of 1e-5,
+    so in practice the results agree only up to that tolerance. A3 is only needed for scale invariance.
 - **A4 Deterministic Leiden.** On the same weighted graph, with the same node order, igraph's Leiden returns
   the same partition. scib-metrics reseeds igraph's random number generator with 42 for every resolution.
 - **A5 Enough cells per batch** (only for homogeneity of cell cycle). Every batch has at least as many cells as
@@ -68,14 +68,14 @@ These metrics read only the embedding and the cell-type labels.
   cell-type labels are unchanged, so every score is unchanged.
 - **IIA** (biology version) compares two datasets in which the last cell type is either shared by all batches
   or present only in `batch_0`.
-  - The simulator draws the biology, the cell cycle and the noise from random streams separate from the batch
-    assignment. Both datasets therefore have the same batch-free data `X_true` and the same cell-type labels.
-  - The two candidates are built from these two inputs alone: the oracle is `X_true`, and `merged` moves one
-    cell type of the oracle onto another, using only `X_true` and the labels. So the candidates are identical too.
-  - Hence both scores are equal in the two datasets, the gain of merging is the same, and the violation is 0.
+    - The simulator draws the biology, the cell cycle and the noise from random streams separate from the batch
+      assignment. Both datasets therefore have the same batch-free data `X_true` and the same cell-type labels.
+    - The two candidates are built from these two inputs alone: the oracle is `X_true`, and `merged` moves one
+      cell type of the oracle onto another, using only `X_true` and the labels. So the candidates are identical too.
+    - Hence both scores are equal in the two datasets, the gain of merging is the same, and the violation is 0.
 
-  More generally: for a metric that does not read batch labels, which batches contain a cell type cannot
-  change its judgement of fixed embeddings. ∎
+    More generally: for a metric that does not read batch labels, which batches contain a cell type cannot
+    change its judgement of fixed embeddings. ∎
 
 ### P: anonymity for cLISI, iLISI, kBET, BRAS, sBEE and cell cycle
 
@@ -108,15 +108,15 @@ counterexample.
 An isometry maps each embedding row x to xQ + t, with Q orthogonal. It preserves all Euclidean distances.
 
 - **kNN-based metrics:** the kNN indices and distances are identical.
-  - NMI and ARI: the UMAP connectivities, and therefore the Leiden partitions, are identical (A4).
-  - LISI, kBET: identical inputs.
-  - sBEE: its intra/inter ratios are Euclidean distances, so they are unchanged.
+    - NMI and ARI: the UMAP connectivities, and therefore the Leiden partitions, are identical (A4).
+    - LISI, kBET: identical inputs.
+    - sBEE: its intra/inter ratios are Euclidean distances, so they are unchanged.
 - **Cell cycle:** the embedding enters only through PCA within each batch.
-  - Centring removes t, and the centred data become X_c Q.
-  - Their covariance Qᵀ C Q has the same eigenvalues as C, with eigenvectors Qᵀvⱼ.
-  - The PC scores are X_c Q Qᵀvⱼ = X_c vⱼ, unique up to sign by A2. The sign changes neither R² nor the variance
-    weights, and the number of components, min(50, min(n_b, d) − 1), is the same.
-  - The uncorrected data used for "before" are not transformed.
+    - Centring removes t, and the centred data become X_c Q.
+    - Their covariance Qᵀ C Q has the same eigenvalues as C, with eigenvectors Qᵀvⱼ.
+    - The PC scores are X_c Q Qᵀvⱼ = X_c vⱼ, unique up to sign by A2. The sign changes neither R² nor the variance
+      weights, and the number of components, min(50, min(n_b, d) − 1), is the same.
+    - The uncorrected data used for "before" are not transformed.
 
 So every score is unchanged. ∎
 
@@ -129,11 +129,11 @@ Multiplying the embedding by c > 0 multiplies every distance by c and keeps ever
 
 - **kBET:** reads only kNN indices, so it is unchanged.
 - **NMI, ARI:** UMAP builds each cell's memberships exp(−max(0, dᵢⱼ − ρᵢ)/σᵢ) from three ingredients:
-  - ρᵢ is the distance to the nearest neighbour at a non-zero distance, so it scales by c;
-  - σᵢ is the unique root of Σⱼ exp(−max(0, dᵢⱼ − ρᵢ)/σᵢ) = log₂ k, which also scales by c (substitute σᵢ = cσ′ᵢ);
-  - the lower bound on σᵢ (10⁻³ times a mean distance) scales by c.
+    - ρᵢ is the distance to the nearest neighbour at a non-zero distance, so it scales by c;
+    - σᵢ is the unique root of Σⱼ exp(−max(0, dᵢⱼ − ρᵢ)/σᵢ) = log₂ k, which also scales by c (substitute σᵢ = cσ′ᵢ);
+    - the lower bound on σᵢ (10⁻³ times a mean distance) scales by c.
 
-  So every membership, the symmetrised graph and the Leiden partitions are unchanged (A3, A4).
+    So every membership, the symmetrised graph and the Leiden partitions are unchanged (A3, A4).
 - **LISI:** the neighbour weights are pⱼ ∝ exp(−β dⱼ), and the entropy H depends only on the products β dⱼ.
   The root of H(β) = log(perplexity) scales by 1/c, which leaves pⱼ and the Simpson index unchanged (A3).
 - **sBEE:** the intra/inter distance ratio is unchanged, and so is its test for zero distances. The
@@ -150,8 +150,8 @@ The homogeneity check copies every cell, including all its labels and scores, th
 one batch with n_b cells.
 
 - **PCA:** the mean is unchanged and the scatter matrix is multiplied by m. Hence:
-  - the principal directions are unchanged, and so are the weights varⱼ / Σ var, which a common factor does not change;
-  - the PC scores are the old scores, each repeated m times.
+    - the principal directions are unchanged, and so are the weights varⱼ / Σ var, which a common factor does not change;
+    - the PC scores are the old scores, each repeated m times.
 - **Regression:** the least-squares normal equations are multiplied by m, so the regression coefficients are
   unchanged. Both the residual and the total sum of squares are multiplied by m, so R² is unchanged.
 - **Number of components:** min(50, min(n_b, d) − 1) does not change, because n_b ≥ d (A5).

@@ -43,8 +43,8 @@ Search spaces can be built in three ways:
 label and batch clones, symmetry, homogeneity, IIA, consistency, monotonicity, Pareto, global structure, isometry,
 scale, dimension, density, hyperparameters, batch weighting). Each check returns a pass/fail with a graded
 violation and, on failure, a counterexample; `eval.run_checks` repeats them over random scenarios. The
-[metric axioms notebook](docs/notebooks/metric_axioms.ipynb) runs them for NMI, ARI, cLISI, iLISI, kBET, BRAS,
-cell cycle conservation and sBEE, and [metric_axioms_proofs.md](docs/metric_axioms_proofs.md) proves the
+[metric axioms notebook][metric axioms] runs them for NMI, ARI, cLISI, iLISI, kBET, BRAS,
+cell cycle conservation and sBEE, and [proofs page][metric axiom proofs] proves the
 axioms that hold for every input.
 
 ```python
@@ -107,9 +107,9 @@ Choose from the options below to install metricscape:
 
 1. Install the latest development version:
 
-   ```bash
-   pip install git+https://github.com/lueckenlab/metricscape.git  # (or `uv add`)
-   ```
+    ```bash
+    pip install git+https://github.com/lueckenlab/metricscape.git  # (or `uv add`)
+    ```
 
 ## Release notes
 
@@ -131,5 +131,7 @@ If you found a bug, please use the [issue tracker][].
 [documentation]: https://metricscape.readthedocs.io
 [changelog]: https://metricscape.readthedocs.io/page/changelog.html
 [api documentation]: https://metricscape.readthedocs.io/page/api.html
+[metric axioms]: https://metricscape.readthedocs.io/page/notebooks/metric_axioms.html
+[metric axiom proofs]: https://metricscape.readthedocs.io/page/metric_axioms_proofs.html
 [pypi]: https://pypi.org/project/metricscape
 [venv]: https://docs.python.org/3/tutorial/venv.html

@@ -68,7 +68,7 @@ def run_checks(
     kinds
         Mapping metric id -> ``"batch"`` or ``"bio"``.
     checks
-        Axiom names (keys of :data:`CHECKS`); default: all.
+        Axiom names (keys of :data:`~metricscape.eval.CHECKS`); default: all.
     n_sims
         Number of random scenarios.
     seed

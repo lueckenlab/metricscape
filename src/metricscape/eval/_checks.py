@@ -55,7 +55,7 @@ def is_anonymous(
     Parameters
     ----------
     metric
-        ``f(adata, use_rep) -> float`` (see :data:`~metricscape.eval.Metric`).
+        ``f(adata, use_rep) -> float``.
     kind
         ``"batch"`` or ``"bio"`` (the axiom applies to both).
     sim_params
@@ -143,12 +143,12 @@ def is_independent_of_batch_clones(
 
     The recommended version is weak (the method ranking stays); both violations are reported.
 
+    Parameters not listed below are as in :func:`is_anonymous`.
+
     Parameters
     ----------
     version
         ``"weak"`` or ``"strong"``.
-
-    Other parameters are as in :func:`is_anonymous`.
 
     Examples
     --------
@@ -195,6 +195,8 @@ def is_symmetric(
     another and all must tie. The violation is the largest gap between candidates (and, for batch metrics,
     to ``max_score``).
 
+    Parameters not listed below are as in :func:`is_anonymous`.
+
     Parameters
     ----------
     imbalance
@@ -202,8 +204,6 @@ def is_symmetric(
         ``sim_params``, else 0.5.
     max_score
         Batch metrics: best possible score of the metric.
-
-    Other parameters are as in :func:`is_anonymous`.
 
     Examples
     --------
@@ -265,14 +265,14 @@ def is_homogeneous(
 ) -> CheckResult:
     """Homogeneity: copying every cell ``factor`` times (same proportions) changes nothing (recommended: weak).
 
+    Parameters not listed below are as in :func:`is_anonymous`.
+
     Parameters
     ----------
     factor
         Number of copies of every cell.
     version
         ``"weak"`` or ``"strong"``.
-
-    Other parameters are as in :func:`is_anonymous`.
 
     Examples
     --------
@@ -426,14 +426,14 @@ def is_monotonic(
     the biology of the oracle is removed in steps (:func:`~metricscape.sim.attenuate_biology`). The violation
     is the largest score decrease along increasing quality.
 
+    Parameters not listed below are as in :func:`is_anonymous`.
+
     Parameters
     ----------
     strengths
         Quality levels (fraction of batch effect removed, or of biology kept).
     imbalances
         Batch imbalance levels (Gini coefficients) at which the sweep is repeated.
-
-    Other parameters are as in :func:`is_anonymous`.
 
     Examples
     --------
@@ -587,12 +587,12 @@ def is_isometry_invariant(
 ) -> CheckResult:
     """Isometry invariance: rotating, reflecting or shifting the embedding changes nothing (strong).
 
+    Parameters not listed below are as in :func:`is_anonymous`.
+
     Parameters
     ----------
     shift
         Length of the translation.
-
-    Other parameters are as in :func:`is_anonymous`.
 
     Examples
     --------
@@ -625,12 +625,12 @@ def is_scale_invariant(
 ) -> CheckResult:
     """Scale invariance: multiplying all embedding coordinates by a constant changes nothing (strong).
 
+    Parameters not listed below are as in :func:`is_anonymous`.
+
     Parameters
     ----------
     factor
         Scale factor.
-
-    Other parameters are as in :func:`is_anonymous`.
 
     Examples
     --------
@@ -669,14 +669,14 @@ def is_dimension_robust(
     200 dimensions), and reports the worst level. The methods compared fail in different ways
     (:func:`~metricscape.eval.diverse_candidates`), so that reversals of the ranking can show.
 
+    Parameters not listed below are as in :func:`is_anonymous`.
+
     Parameters
     ----------
     extra_dims
         Numbers of added noise dimensions.
     version
         ``"weak"`` or ``"strong"``.
-
-    Other parameters are as in :func:`is_anonymous`.
 
     Examples
     --------
@@ -734,14 +734,14 @@ def is_density_robust(
     The largest cell type is spread by ``factor`` around its centre (:func:`~metricscape.sim.change_density`);
     batch offsets and proportions stay, and all surrogates are rebuilt on the changed dataset.
 
+    Parameters not listed below are as in :func:`is_anonymous`.
+
     Parameters
     ----------
     factor
         Spread factor.
     version
         ``"weak"`` or ``"strong"``.
-
-    Other parameters are as in :func:`is_anonymous`.
 
     Examples
     --------
@@ -778,14 +778,14 @@ def is_hyperparameter_robust(
     reversals of the ranking can show; ``violation_strong`` is the largest score change between settings.
     A metric without parameters (``metric_factory=None`` or fewer than two ``params``) is perfectly robust.
 
+    Parameters not listed below are as in :func:`is_anonymous`.
+
     Parameters
     ----------
     metric_factory
         ``f(param) -> metric``, e.g. ``lambda k: partial(my_ilisi, k=k)``.
     params
         Settings to compare (e.g. neighbourhood sizes).
-
-    Other parameters are as in :func:`is_anonymous`.
 
     Examples
     --------
@@ -846,6 +846,8 @@ def is_batch_weighted(
     weights cells. ``violation`` is ``1 - drop_smallest / drop_largest`` (clipped to [0, 1]), i.e. how far the
     metric is from batch weighting; the drops are in the score table.
 
+    Parameters not listed below are as in :func:`is_anonymous`.
+
     Parameters
     ----------
     n_batches
@@ -854,8 +856,6 @@ def is_batch_weighted(
         Gini coefficient of the batch sizes.
     ratio
         Threshold on ``drop_smallest / drop_largest``.
-
-    Other parameters are as in :func:`is_anonymous`.
 
     Examples
     --------

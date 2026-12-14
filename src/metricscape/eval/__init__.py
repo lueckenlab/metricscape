@@ -6,7 +6,8 @@ fails, a counterexample. :func:`run_checks` repeats all checks over random scena
 turns the results into failure rates and violation distributions.
 """
 
-from ._base import DEFAULT_SIM, CheckResult, Kind, Metric, diverse_candidates, score, simulate, standard_candidates
+from . import _base, _runner
+from ._base import CheckResult, Kind, Metric, diverse_candidates, score, simulate, standard_candidates
 from ._checks import (
     is_anonymous,
     is_batch_weighted,
@@ -25,7 +26,13 @@ from ._checks import (
     is_sensitive_to_global_structure,
     is_symmetric,
 )
-from ._runner import CHECKS, DEFAULT_SPACE, run_checks, summarize, toy_batch_mixing, toy_label_purity
+from ._runner import DEFAULT_SPACE, run_checks, summarize, toy_batch_mixing, toy_label_purity
+
+#: The axiom checks :func:`~metricscape.eval.run_checks` runs, by name (``"anonymity"``, ``"label_clones"``, ...).
+CHECKS = _runner.CHECKS
+
+#: Default settings of the simulated datasets the checks run on (see :func:`~metricscape.sim.simulate_dataset`).
+DEFAULT_SIM = _base.DEFAULT_SIM
 
 __all__ = [
     "CHECKS",

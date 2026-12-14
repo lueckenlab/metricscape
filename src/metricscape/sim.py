@@ -422,7 +422,7 @@ def simulate_dataset(
     Parameters
     ----------
     structure
-        Biological structure, a key of :data:`STRUCTURES`: ``"cell_type"`` (equidistant types),
+        Biological structure, a key of ``metricscape.sim.STRUCTURES``: ``"cell_type"`` (equidistant types),
         ``"hierarchy"`` (types grouped into lineages, ``obs["lineage"]``) or ``"trajectory"`` (types as segments
         of a curved path, ``obs["pseudotime"]``).
     n_cells, n_batches, n_dims
@@ -430,7 +430,7 @@ def simulate_dataset(
     noise
         Standard deviation of the per-cell noise.
     batch_effect
-        Distance between batch centres, in units of :data:`BATCH_DISTANCE` (0 = no batch effect).
+        Distance between batch centres, in units of ``metricscape.sim.BATCH_DISTANCE`` = 8 (0 = no batch effect).
     batch_imbalance
         Target Gini coefficient of the batch sizes (see :func:`batch_sizes`; 0 = equal sizes).
     composition
@@ -1299,7 +1299,8 @@ def scale_cells(adata: AnnData, factor: int = 2, jitter: float = 0.0, seed: int 
         if i > 0 and jitter > 0:
             part.X = np.asarray(part.X) + rng.normal(0, jitter, part.shape)
             for key in part.obsm:
-                part.obsm[key] = np.asarray(part.obsm[key]) + rng.normal(0, jitter, part.obsm[key].shape)
+                emb = np.asarray(part.obsm[key])
+                part.obsm[key] = emb + rng.normal(0, jitter, emb.shape)
         copies.append(part)
     out = ad.concat(copies, uns_merge="first")
     out.uns = dict(adata.uns)
