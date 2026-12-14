@@ -139,6 +139,10 @@ lint.per-file-ignores."docs/*" = [ "I" ]
 lint.per-file-ignores."tests/*" = [ "D" ]
 lint.pydocstyle.convention = "numpy"
 
+[tool.pyproject-fmt]
+# Keep in sync with the newest Python version in the CI test matrix.
+max_supported_python = "3.14"
+
 [tool.mypy]
 files = [ "src", "tests" ]
 overrides = [ { module = [ "scanpy", "scanpy.*" ], ignore_missing_imports = true } ]
