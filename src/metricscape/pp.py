@@ -359,24 +359,27 @@ def dataset_features(
     --------
     >>> import pandas as pd
     >>> import metricscape as ms
-    >>> data = ms.sim.simulate_dataset(
-    ...     n_cells=1000, n_batches=4, batch_imbalance=0.5, n_groups=2, cell_type_overlap=0.6
-    ... )
-    >>> feats = ms.pp.dataset_features(data, nesting_keys=["batch_group"])
+
+    Four batches made imbalanced, with only part of the cell types in each batch, and nested in two sites:
+
+    >>> data = ms.sim.simulate_dataset(n_cells=2000, n_batches=4, cell_type_proportions=[0.2] * 5)
+    >>> data = ms.sim.restrict_cell_types(ms.sim.subsample_batches(data, imbalance=0.5), cell_type_overlap=0.6)
+    >>> data.obs["site"] = data.obs["batch"].map({"batch_0": "s0", "batch_1": "s1", "batch_2": "s0", "batch_3": "s1"})
+    >>> feats = ms.pp.dataset_features(data, nesting_keys=["site"])
     >>> pd.Series(feats)
-    n_cells                            1000
+    n_cells                             461
     n_genes                              10
     n_batches                             4
     n_cell_types                          5
-    batch_imbalance_gini              0.501
-    batch_imbalance_cv             1.021376
-    cell_type_imbalance_gini         0.3112
-    cells_per_cell_type               200.0
-    cell_type_overlap                   0.6
-    n_batch_specific_cell_types           0
-    n_isolated_labels                     3
-    nesting_batch_group                 1:n
-    nested_in_batch_group                 1
+    batch_imbalance_gini           0.501627
+    batch_imbalance_cv             0.973027
+    cell_type_imbalance_gini       0.281128
+    cells_per_cell_type                92.2
+    cell_type_overlap                  0.65
+    n_batch_specific_cell_types           1
+    n_isolated_labels                     1
+    nesting_site                        1:n
+    nested_in_site                        1
     dtype: object
     """
     obs = _obs(adata)
@@ -422,7 +425,8 @@ def dataset_feature_table(datasets: Mapping[str, AnnData], **kwargs) -> pd.DataF
     Examples
     --------
     >>> import metricscape as ms
-    >>> datasets = {f"imbalance_{x}": ms.sim.simulate_dataset(n_cells=500, batch_imbalance=x) for x in (0.0, 0.3, 0.6)}
+    >>> data = ms.sim.simulate_dataset(n_cells=1000, n_batches=4)
+    >>> datasets = {f"imbalance_{x}": ms.sim.subsample_batches(data, imbalance=x) for x in (0.0, 0.3, 0.6)}
     >>> ms.pp.dataset_feature_table(datasets)[["dataset_id", "n_batches", "batch_imbalance_gini"]].round(2)
           dataset_id  n_batches  batch_imbalance_gini
     0  imbalance_0.0          4                   0.0

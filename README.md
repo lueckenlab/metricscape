@@ -28,13 +28,24 @@ Search spaces can be built in three ways:
    `sim.restrict_cell_types` (partial overlap), `sim.coarsen_labels` (granularity), `sim.pseudo_batches` (null),
    `sim.subset_by` (more, smaller datasets). Each records its parameters in `adata.uns["perturbation"]`, and
    `sim.evaluate_datasets` scores the perturbed AnnData objects with these parameters as covariates.
-3. **Simulated datasets** – `sim.simulate_dataset` returns an AnnData with known ground truth (imbalance, nested batch
-   effects, partial overlap, sub-types; perfectly integrated data in `obsm["X_true"]`), integrated by surrogates
-   (`sim.integrate`, `sim.overcorrect`, `sim.drift_islands`) and the
+3. **Simulated datasets** – `sim.simulate_dataset` returns a dataset with known ground truth: the uncorrected data in
+   `X`, the batch-free truth (biology + optional cell cycle + noise) in `obsm["X_true"]` and the batch effect in
+   `obsm["batch_shift"]`. Cell types are equidistant, a lineage `"hierarchy"` or a `"trajectory"`; batch imbalance,
+   batch effect strength and a batch-specific cell type (`composition`) are set directly. Method surrogates of known
+   quality are built from these parts: `sim.integrate(strength=...)` removes part of the batch effect,
+   `sim.attenuate_biology(strength=...)` removes part of the biology, `sim.overcorrect` and `sim.drift_islands`
+   distort it. Datasets are scored with any `metric(adata, use_rep)` (e.g. `scib-metrics` wrappers) via
+   `sim.simulate_space` + `sim.evaluate_datasets` (or the shortcut `sim.evaluate_space`), optionally with the
    [OpenProblems control methods](https://github.com/openproblems-bio/task_batch_integration) (`metricscape.controls`,
-   using `scanpy` for PCA), then scored with any `metric(adata, use_rep)` (e.g. `scib-metrics` wrappers) via
-   `sim.simulate_space` + `sim.evaluate_datasets` (or the shortcut `sim.evaluate_space`). Method embeddings are kept
-   in each dataset's `obsm`.
+   using `scanpy` for PCA). Method embeddings are kept in each dataset's `obsm`.
+
+**Axiom checks** – `metricscape.eval` has one `is_<criterion>` function per desirable metric property (anonymity,
+label and batch clones, symmetry, homogeneity, IIA, consistency, monotonicity, Pareto, global structure, isometry,
+scale, dimension, density, hyperparameters, batch weighting). Each check returns a pass/fail with a graded
+violation and, on failure, a counterexample; `eval.run_checks` repeats them over random scenarios. The
+[metric axioms notebook][metric axioms] runs them for NMI, ARI, cLISI, iLISI, kBET, BRAS,
+cell cycle conservation and sBEE, and [proofs page][metric axiom proofs] proves the
+axioms that hold for every input.
 
 ```python
 import metricscape as ms
@@ -47,9 +58,13 @@ ex.control_drift("batch_imbalance_gini")
 ex.scaled().pooled_response("batch_imbalance_gini")
 
 # simulated datasets scored by your metrics
-space = ms.sim.SearchSpace({"batch_imbalance": (0, 0.8), "group_effect": (0, 5)}).sample(30)
+space = ms.sim.SearchSpace({"batch_imbalance": (0, 0.5), "batch_effect": (0.5, 2)}).sample(30)
 sim = ms.sim.evaluate_space(space, {"ilisi": my_ilisi, "ari": my_ari})  # f(adata, use_rep) -> float
 ms.MetricExplorer(sim).control_drift("batch_imbalance")
+
+# does a metric satisfy an axiom? (with a counterexample if not)
+res = ms.eval.is_symmetric(my_ilisi, "batch")
+res.passed, res.violation, res.counterexample["text"] if res.counterexample else None
 
 # OpenProblems controls on a real dataset, stored in adata.obsm["X_<control>"]
 ms.controls.run_controls(adata, batch_key="batch", label_key="cell_type", layer="normalized")
@@ -92,9 +107,9 @@ Choose from the options below to install metricscape:
 
 1. Install the latest development version:
 
-   ```bash
-   pip install git+https://github.com/lueckenlab/metricscape.git  # (or `uv add`)
-   ```
+    ```bash
+    pip install git+https://github.com/lueckenlab/metricscape.git  # (or `uv add`)
+    ```
 
 ## Release notes
 
@@ -116,5 +131,7 @@ If you found a bug, please use the [issue tracker][].
 [documentation]: https://metricscape.readthedocs.io
 [changelog]: https://metricscape.readthedocs.io/page/changelog.html
 [api documentation]: https://metricscape.readthedocs.io/page/api.html
+[metric axioms]: https://metricscape.readthedocs.io/page/notebooks/metric_axioms.html
+[metric axiom proofs]: https://metricscape.readthedocs.io/page/metric_axioms_proofs.html
 [pypi]: https://pypi.org/project/metricscape
 [venv]: https://docs.python.org/3/tutorial/venv.html

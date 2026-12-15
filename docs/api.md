@@ -93,7 +93,7 @@ NumPy ports of the [OpenProblems batch-integration](https://github.com/openprobl
     sim.simulate_scores
 ```
 
-### Simulated datasets and method surrogates
+### Simulated datasets
 
 ```{eval-rst}
 .. currentmodule:: metricscape
@@ -102,14 +102,29 @@ NumPy ports of the [OpenProblems batch-integration](https://github.com/openprobl
     :toctree: generated
 
     sim.simulate_dataset
+    sim.assign_batches
     sim.batch_sizes
-    sim.integrate
-    sim.overcorrect
-    sim.drift_islands
     sim.control_methods
     sim.simulate_space
     sim.evaluate_datasets
     sim.evaluate_space
+```
+
+### Method surrogates
+
+Embeddings of known quality, built from the parts a simulated dataset stores (`X`, `obsm["X_true"]`, `obsm["batch_shift"]`).
+
+```{eval-rst}
+.. currentmodule:: metricscape
+
+.. autosummary::
+    :toctree: generated
+
+    sim.integrate
+    sim.attenuate_biology
+    sim.knob_embedding
+    sim.overcorrect
+    sim.drift_islands
 ```
 
 ### Perturbing real datasets
@@ -125,6 +140,75 @@ NumPy ports of the [OpenProblems batch-integration](https://github.com/openprobl
     sim.restrict_cell_types
     sim.coarsen_labels
     sim.subset_by
+```
+
+### Perturbations for axiom checks
+
+```{eval-rst}
+.. currentmodule:: metricscape
+
+.. autosummary::
+    :toctree: generated
+
+    sim.scale_cells
+    sim.split_batch
+    sim.split_label_clones
+    sim.change_density
+    sim.change_shape
+    sim.transform_embedding
+    sim.change_dimensions
+```
+
+## Axiom checks
+
+One `is_<criterion>` function per desirable property of a metric (see `docs/social_choice_axioms_sc.md`). Each returns a
+{class}`~metricscape.eval.CheckResult` with a graded violation and, if the metric fails, a counterexample.
+
+```{eval-rst}
+.. module:: metricscape.eval
+.. currentmodule:: metricscape
+
+.. autosummary::
+    :toctree: generated
+
+    eval.is_anonymous
+    eval.is_independent_of_label_clones
+    eval.is_independent_of_batch_clones
+    eval.is_symmetric
+    eval.is_homogeneous
+    eval.is_iia
+    eval.is_consistent
+    eval.is_monotonic
+    eval.is_pareto
+    eval.is_sensitive_to_global_structure
+    eval.is_isometry_invariant
+    eval.is_scale_invariant
+    eval.is_dimension_robust
+    eval.is_density_robust
+    eval.is_hyperparameter_robust
+    eval.is_batch_weighted
+```
+
+### Running and summarising checks
+
+```{eval-rst}
+.. currentmodule:: metricscape
+
+.. autosummary::
+    :toctree: generated
+
+    eval.run_checks
+    eval.summarize
+    eval.CheckResult
+    eval.CHECKS
+    eval.DEFAULT_SPACE
+    eval.DEFAULT_SIM
+    eval.simulate
+    eval.standard_candidates
+    eval.diverse_candidates
+    eval.score
+    eval.toy_batch_mixing
+    eval.toy_label_purity
 ```
 
 ## Tools
